@@ -44,7 +44,7 @@ Every API error carries a machine-readable `code` from the service's test-locked
 ## Install
 
 ```bash
-npm install -g pombity    # (not yet published; until then: npm install -g <path to this repo>)
+npm install -g pombity
 ```
 
 Requires Node 20+. The package has zero dependencies.
@@ -92,4 +92,4 @@ Tests replay HTTP fixtures recorded against a real local messaging host (`script
 
 ## Publishing
 
-`.github/workflows/publish.yml` publishes to npm **only** on a `v*` tag **and** only when the repository variable `NPM_PUBLISH_ENABLED` is `'true'`. The variable stays unset until P6-06, so tagging alone can never publish. Both locks are test-locked in `tests/workflows.test.js`.
+`.github/workflows/publish.yml` publishes to npm **only** on a `v*` tag **and** only when the repository variable `NPM_PUBLISH_ENABLED` is `'true'`. While the variable is not set, a tag alone cannot publish. Both locks are test-locked in `tests/workflows.test.js`.
