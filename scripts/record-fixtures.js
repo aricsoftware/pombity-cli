@@ -27,6 +27,11 @@
 // by a made-up one at the moment of recording, in every answer, and an
 // answer in which anything else is left is not written (link-tokens.js).
 //
+// The fixture of a code typed after an opt-out is recorded only where
+// RECORD_OPTED_OUT_PHONE names a made-up phone for which, under the agreement
+// tenant, a code waits and an opt-out by text came after it; without the
+// variable that one fixture is left as it is, and the script says so.
+//
 // RECORD_ONLY=<regex> re-records only the fixtures whose name matches and
 // leaves every other fixture file untouched (their recorded answers are read
 // back from disk where a later step needs them).
@@ -34,6 +39,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaceLinkTokens } from './link-tokens.js';
+import { isMadeUpPhone } from './made-up-phone.js';
 
 const url = process.env.RECORD_URL ?? 'http://127.0.0.1:5179';
 const adminKey = process.env.RECORD_ADMIN_KEY;
@@ -334,7 +340,12 @@ await record(
 // agreement tenant, was texted a code, and then opted out. No real code is
 // needed: the service refuses before it looks at the code.
 const optedOutPhone = process.env.RECORD_OPTED_OUT_PHONE;
-if (optedOutPhone && selected('verify-confirm-opted-out')) {
+if (optedOutPhone && !isMadeUpPhone(optedOutPhone)) {
+  console.error('RECORD_OPTED_OUT_PHONE is not a made-up phone (+1, an area code, 555, 01xx): nothing is recorded for it.');
+  process.exitCode = 1;
+} else if (!optedOutPhone && selected('verify-confirm-opted-out')) {
+  console.log('verify-confirm-opted-out: left as it is (RECORD_OPTED_OUT_PHONE is not set)');
+} else if (optedOutPhone && selected('verify-confirm-opted-out')) {
   await record(
     'verify-confirm-opted-out',
     ['verify', 'confirm', '--phone', optedOutPhone, '--code', '000000'],

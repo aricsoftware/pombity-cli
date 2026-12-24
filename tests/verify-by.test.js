@@ -11,6 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { replayServer, runCli, repoRoot, TEST_KEY } from './helpers.js';
 import { MADE_UP_TOKEN, replaceLinkTokens, assertNoRealToken } from '../scripts/link-tokens.js';
+import { isMadeUpPhone } from '../scripts/made-up-phone.js';
 
 const fixture = (name) =>
   JSON.parse(readFileSync(join(repoRoot, 'tests', 'fixtures', `${name}.json`), 'utf8'));
@@ -62,7 +63,13 @@ test('destination_opted_out: a code typed after a STOP is refused in the service
   assert.equal(result.code, 3);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, `pombity: destination_opted_out: ${recorded.response.body.error}\n`);
-  assert.match(recorded.response.body.error, /START/);
+  // The sentence itself, as the service wrote it for the recording's made-up phone.
+  assert.equal(
+    recorded.response.body.error,
+    'The phone +14785550126 opted out by text after this code was sent. The code is no longer accepted, ' +
+      'and the phone is not confirmed. The holder of the phone can text START to the sending number and ' +
+      'then agree again on the opt-in page, which texts a new code.',
+  );
 });
 
 test('without --verify-by no verifyBy is sent, as before', async () => {
@@ -254,4 +261,24 @@ test('the summary of verify names --verify-by', async () => {
 test('the version is 0.3.0', async () => {
   const result = await runCli(['--version'], {});
   assert.equal(result.stdout, '0.3.0\n');
+});
+
+test('the recording takes only a made-up phone: +1, an area code, 555, and 01 before the last two digits', () => {
+  for (const phone of ['+14785550126', '+18335550100', '+12025550199']) {
+    assert.equal(isMadeUpPhone(phone), true, phone);
+  }
+  for (const phone of ['+14785550226', '+14780000126', '+440000000000', '4785550126', '+1478555012', '', undefined]) {
+    assert.equal(isMadeUpPhone(phone), false, String(phone));
+  }
+});
+
+test('every phone in a recorded answer and in a snapshot is a made-up one', () => {
+  for (const folder of ['fixtures', 'snapshots']) {
+    for (const name of readdirSync(join(repoRoot, 'tests', folder))) {
+      const text = readFileSync(join(repoRoot, 'tests', folder, name), 'utf8');
+      for (const phone of text.match(/\+\d{8,15}/g) ?? []) {
+        assert.equal(isMadeUpPhone(phone), true, `${folder}/${name}: ${phone}`);
+      }
+    }
+  }
 });
