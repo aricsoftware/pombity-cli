@@ -1,0 +1,30 @@
+{
+  "recordedAt": "2026-12-24T11:47:06.281Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "request",
+    "--phone",
+    "+14785550125",
+    "--verify-by",
+    "codeOnly"
+  ],
+  "tenant": "cli-dev-agreement",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations",
+    "body": {
+      "tenantId": "cli-dev-agreement",
+      "phone": "+14785550125",
+      "verifyBy": "codeOnly"
+    }
+  },
+  "response": {
+    "status": 501,
+    "body": {
+      "error": "Confirming a phone by code only is not implemented. It is disabled temporarily. Use verifyBy optInPage.",
+      "code": "not_implemented"
+    }
+  },
+  "exitCode": 3
+}

@@ -19,12 +19,21 @@
 // Email__FakeDomainAutoVerify=true, then register and verify that domain
 // (PUT /v1/domains/<name>, POST /v1/domains/<name>/verify) with the admin key.
 //
+// The fixtures of a phone that is confirmed on the opt-in page need a second
+// tenant (RECORD_AGREEMENT_TENANT, default cli-dev-agreement) on a sending
+// number that asks for the agreement on the opt-in page. Most are recorded
+// with the admin key, one with the sandbox key, and the send with a live
+// key that is minted for it. The token of each recorded link is replaced
+// by a made-up one at the moment of recording, in every answer, and an
+// answer in which anything else is left is not written (link-tokens.js).
+//
 // RECORD_ONLY=<regex> re-records only the fixtures whose name matches and
 // leaves every other fixture file untouched (their recorded answers are read
 // back from disk where a later step needs them).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { replaceLinkTokens } from './link-tokens.js';
 
 const url = process.env.RECORD_URL ?? 'http://127.0.0.1:5179';
 const adminKey = process.env.RECORD_ADMIN_KEY;
@@ -33,6 +42,8 @@ const tenant = process.env.RECORD_TENANT ?? 'cli-dev';
 const phone = process.env.RECORD_PHONE ?? '+14785550123';
 const verifyPhone = process.env.RECORD_VERIFY_PHONE ?? '+14785550124';
 const verifyEmail = process.env.RECORD_VERIFY_EMAIL ?? 'dana@example.com';
+const agreementTenant = process.env.RECORD_AGREEMENT_TENANT ?? 'cli-dev-agreement';
+const agreementPhone = process.env.RECORD_AGREEMENT_PHONE ?? '+14785550125';
 const only = process.env.RECORD_ONLY ? new RegExp(process.env.RECORD_ONLY) : null;
 const selected = (name) => !only || only.test(name);
 if (!adminKey || !sandboxKey) {
@@ -59,17 +70,20 @@ async function call(key, method, path, { body, headers } = {}) {
 
 /** Record one exchange: send the request the CLI will emit, keep the live answer.
  *  `key` overrides the sandbox key for one exchange; no key is ever written. */
-async function record(name, argv, { method, path, body, headers }, { redact, key } = {}) {
+async function record(name, argv, { method, path, body, headers }, { redact, key, tenant: forTenant } = {}) {
   if (!selected(name)) {
     return JSON.parse(readFileSync(join(fixturesDir, `${name}.json`), 'utf8')).response;
   }
   const response = await call(key ?? sandboxKey, method, path, { body, headers });
   if (redact) redact(response);
+  // Every answer, whatever was asked: the token of a link is replaced, and
+  // an answer in which anything else is left is not written.
+  response.body = replaceLinkTokens(response.body);
   const fixture = {
     recordedAt,
     recordedAgainst: 'messaging-service local dev host (InMemory stores, Fake/Sandbox providers)',
     argv,
-    tenant,
+    tenant: forTenant ?? tenant,
     request: { method, path, ...(headers ? { headers } : {}), ...(body !== undefined ? { body } : {}) },
     response,
     exitCode: response.status < 400 ? 0 : response.body?.code ? 3 : 1,
@@ -258,6 +272,91 @@ if (awaitingNames.some(selected)) {
     }
   } finally {
     await setStatus('active');
+  }
+}
+
+// --- a phone is confirmed on the opt-in page ---
+const onThePage = { key: adminKey, tenant: agreementTenant };
+const askFor = (body) => ({
+  method: 'POST',
+  path: '/v1/verified-destinations',
+  body: { tenantId: agreementTenant, ...body },
+});
+
+await record(
+  'verify-request-opt-in-page',
+  ['verify', 'request', '--phone', agreementPhone, '--verify-by', 'optInPage'],
+  askFor({ phone: agreementPhone, verifyBy: 'optInPage' }),
+  onThePage,
+);
+
+await record(
+  'verify-request-agreement-required',
+  ['verify', 'request', '--phone', agreementPhone],
+  askFor({ phone: agreementPhone }),
+  onThePage,
+);
+
+await record(
+  'verify-request-code-only',
+  ['verify', 'request', '--phone', agreementPhone, '--verify-by', 'codeOnly'],
+  askFor({ phone: agreementPhone, verifyBy: 'codeOnly' }),
+  onThePage,
+);
+
+await record(
+  'verify-request-verify-by-unknown',
+  ['verify', 'request', '--phone', agreementPhone, '--verify-by', 'page'],
+  askFor({ phone: agreementPhone, verifyBy: 'page' }),
+  onThePage,
+);
+
+await record(
+  'verify-request-verify-by-email',
+  ['verify', 'request', '--email', verifyEmail, '--verify-by', 'optInPage'],
+  askFor({ email: verifyEmail, verifyBy: 'optInPage' }),
+  onThePage,
+);
+
+// The first tenant's sending number does not ask for the agreement.
+await record(
+  'verify-request-opt-in-page-not-asked',
+  ['verify', 'request', '--phone', verifyPhone, '--verify-by', 'optInPage'],
+  {
+    method: 'POST',
+    path: '/v1/verified-destinations',
+    body: { tenantId: tenant, phone: verifyPhone, verifyBy: 'optInPage' },
+  },
+);
+
+// A live send to a phone whose holder has not agreed. A live send needs a
+// live key, minted for the one request. It is revoked straight after, and
+// the recording says so loudly if the revoke was refused.
+if (selected('send-agreement-required')) {
+  const live = await call(adminKey, 'POST', '/v1/keys', {
+    body: { tenantId: agreementTenant, name: 'fixture-live-key', mode: 'live' },
+  });
+  if (live.status !== 200) {
+    console.error(`could not mint a live key for the agreement fixture: ${live.status}`);
+    process.exit(1);
+  }
+  try {
+    await record(
+      'send-agreement-required',
+      ['send', '--to', agreementPhone, '--body', 'hi'],
+      {
+        method: 'POST',
+        path: '/v1/messages',
+        body: { tenantId: agreementTenant, to: [agreementPhone], body: 'hi' },
+      },
+      { key: live.body.key, tenant: agreementTenant },
+    );
+  } finally {
+    const revoked = await call(adminKey, 'DELETE', `/v1/keys/${live.body.id}` + q({ tenantId: agreementTenant }));
+    if (revoked.status >= 300) {
+      console.error(`the live key of the agreement fixture was NOT revoked: ${revoked.status}`);
+      process.exitCode = 1;
+    }
   }
 }
 

@@ -65,6 +65,9 @@ const consentLine = (c) =>
 const messageLine = (m) =>
   `${m.id}  ${m.to}  ${m.status}${m.deliveryStatus ? ` (${m.deliveryStatus})` : ''}${m.sandbox ? '  [sandbox]' : ''}  ${m.createdAt}`;
 
+/** A link as the tool prints it by itself: text without white space. */
+export const isOneWord = (value) => typeof value === 'string' && /^\S+$/.test(value);
+
 export const commands = {
   send: {
     summary: 'Send a text message: pombity send --to +14785550123 --body "hi"',
@@ -270,21 +273,46 @@ export const commands = {
 
   verify: {
     summary:
-      'Verified destinations (a phone number or an email address): pombity verify request --phone <p> | --email <e> ; confirm --phone <p> | --email <e> --code <c> ; list ; remove --phone <p> | --email <e>',
+      'Verified destinations (a phone number or an email address): pombity verify request --phone <p> [--verify-by optInPage|codeOnly] | --email <e> ; confirm --phone <p> | --email <e> --code <c> ; list ; remove --phone <p> | --email <e>',
     sub: {
       request: {
-        options: { phone: { type: 'string' }, email: { type: 'string' } },
+        options: {
+          phone: { type: 'string' },
+          email: { type: 'string' },
+          'verify-by': { type: 'string' },
+        },
         run(values, tenantId) {
+          // --verify-by goes to the service as typed: the service names
+          // what is wrong with it, and this stays a thin wrapper.
+          const verifyBy = values['verify-by'];
           return {
             method: 'POST',
             path: '/v1/verified-destinations',
-            body: { tenantId, ...destination(values) },
+            body: {
+              tenantId,
+              ...destination(values),
+              ...(verifyBy !== undefined ? { verifyBy } : {}),
+            },
           };
         },
-        human: (b) =>
-          b.status === 'already-verified'
-            ? 'already verified'
-            : `code sent; expires ${b.expiresAt}`,
+        human: (b) => {
+          if (b.status === 'already-verified') return 'already verified';
+          // No code is texted yet. The link stands on a line of its own,
+          // so that a script can take it without reading the sentences.
+          if (b.status === 'opt-in-link-sent') {
+            // An answer without its time, or whose link is not one piece
+            // of text without white space, is printed whole.
+            if (!isOneWord(b.link) || typeof b.expiresAt !== 'string') {
+              return JSON.stringify(b, null, 2);
+            }
+            return [
+              `no code texted yet; the link is good until ${b.expiresAt}`,
+              b.link,
+              'give the link to the holder of the phone; the page texts the code after they agree',
+            ].join('\n');
+          }
+          return `code sent; expires ${b.expiresAt}`;
+        },
       },
       confirm: {
         options: { phone: { type: 'string' }, email: { type: 'string' }, code: { type: 'string' } },

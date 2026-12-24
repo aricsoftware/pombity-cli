@@ -1,0 +1,4 @@
+{
+  "error": "No text can go to +14785550125 from this account's sending number yet. The holder of the phone has to agree on the opt-in page and type the code that the page texts. Nothing was sent. Ask for the link with POST /v1/verified-destinations and \"verifyBy\": \"optInPage\", give it to the holder of the phone, and send again when the phone is confirmed.",
+  "code": "text_agreement_required"
+}

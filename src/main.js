@@ -2,14 +2,15 @@ import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commands } from './commands.js';
+import { commands, isOneWord } from './commands.js';
 import { resolveConfig, UsageError } from './config.js';
 import { request, ApiError, TransportError } from './client.js';
 
 // Exit codes — the contract agents branch on:
 //   0 success · 1 network or unexpected failure · 2 usage/configuration
 //   3 the API refused with a named catalog code (printed on stderr, and the
-//     full error body on stdout under --json)
+//     full error body on stdout under --json; without --json the refusal
+//     text_agreement_required puts its link, where it has one, on stdout)
 const EXIT_OK = 0;
 const EXIT_TRANSPORT = 1;
 const EXIT_USAGE = 2;
@@ -58,6 +59,11 @@ export async function main(argv, env) {
       process.stderr.write(`pombity: ${err.code}: ${err.body.error ?? ''}\n`);
       if (argv.includes('--json')) {
         process.stdout.write(JSON.stringify(err.body, null, 2) + '\n');
+      } else if (err.code === 'text_agreement_required' && isOneWord(err.body.link)) {
+        // The refusal carries the link to the opt-in page where the request
+        // made one: it is the one line on standard output. A link that is
+        // empty or runs over several lines is no link and is not printed.
+        process.stdout.write(err.body.link + '\n');
       }
       return EXIT_API;
     }

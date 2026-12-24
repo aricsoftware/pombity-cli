@@ -1,6 +1,6 @@
 # pombity
 
-Command-line client for **Pombity** (formal name: Aric Communication Service) — texting for your application, with the compliance built in.
+Command-line client for **Pombity** — texting for your application, with the compliance built in.
 
 ## For agents
 
@@ -11,11 +11,13 @@ Command-line client for **Pombity** (formal name: Aric Communication Service) �
 ```bash
 pombity send --to +14785550123 --body "hi" --json         # send a text
 pombity report --id <messageId> --json                     # did it deliver?
-pombity verify request --phone +14785550123 --json         # make a number live-sendable
-pombity verify confirm --phone +14785550123 --code 123456 --json
+pombity verify request --phone +14785550123 --verify-by optInPage --json   # answers with a link to the opt-in page
+pombity verify confirm --phone +14785550123 --code 123456 --json            # or the code is typed on the page
 ```
 
 An email address is verified the same way (from version 0.2.0): `pombity verify request --email you@example.com`, then `pombity verify confirm --email you@example.com --code 123456`. The code arrives by email.
+
+A phone is confirmed on the opt-in page (from version 0.3.0). `pombity verify request --phone … --verify-by optInPage` texts no code: it prints a link, on a line of its own. Give the link to the holder of the phone, and do not open it for them. On the page they type the phone's number, tick the box, and click the button; only then is the code texted. They type the code on the page, or give it to you for `pombity verify confirm`. Without `--verify-by` the request is refused with `text_agreement_required`, and the refusal carries the same link. `--verify-by codeOnly` is refused with `not_implemented`: it is disabled temporarily. Confirm only phones that belong to the holder of the account.
 
 **Rules the service enforces — do not re-implement them, and do not try to route around them.**
 
@@ -24,11 +26,11 @@ An email address is verified the same way (from version 0.2.0): `pombity verify 
 - **Quiet hours**: non-emergency texts are held overnight in the recipient's time zone. A `Blocked`/held result at night is the rule working. A send to the key holder's own verified number is never held.
 - **Quotas**: refusals come back as `quota_exceeded` with the cap, honest usage, and the reset moment (`resetsAt`). Do not retry before it; check `pombity usage`.
 - **Velocity**: a burst past the per-key limit answers HTTP 429 with `Retry-After`. Back off exactly that long.
-- **Verified destinations**: on a free tier, live texts go only to numbers, and live email only to addresses, that the key holder proved with `pombity verify` (`destination_not_verified` otherwise). An account holds at most 3 verified destinations in all. Sandbox sends are exempt.
+- **Verified destinations**: on a free tier, live texts go only to numbers, and live email only to addresses, that the key holder proved with `pombity verify` (`destination_not_verified` otherwise). An account holds at most 3 verified destinations in all. Sandbox sends are exempt. A live text goes to a phone only after its holder has agreed on the opt-in page and typed the code that the page texts (`text_agreement_required` otherwise).
 - **A number the carrier has not approved yet**: while your account's sending number is awaiting carrier approval, a live text and a phone verification (`pombity verify request --phone …`) are refused with `number_awaiting_carrier_approval`, before anything reaches the carrier and without using your allowance. Live texting starts when the carrier approves the number; do not retry in a loop. Sandbox sends and email work meanwhile, and so does verifying an email address (`--email`). An account with no sending number it may use is refused `no_sending_number`.
 - **Email**: an account without its own verified sending domain sends plain text only (`--html` is refused with `html_requires_verified_domain`) from one shared sender, notify@mail.pombity.com, shown as "Pombity". The service puts "Sent by <organization> via Pombity" as the first line of the body, and adds the unsubscribe header and the unsubscribe line to every live email that is not going to your own verified address: never write your own. An address that unsubscribed, hard-bounced, or complained is `Blocked` from then on; that is the rule working, not an error to retry.
 - **Sandbox keys** (`ak_test_…`) never create carrier traffic: sends route to a simulator with realistic `Delivered` receipts, and every rule above still runs. Develop against a sandbox key.
-- **Idempotency**: pass `--idempotency-key <token>` on `send`/`email`; a retry with the same key returns the original response and sends nothing. Use it for any retry logic.
+- **Idempotency**: pass `--idempotency-key <token>` on `send`/`email`; a retry with the same key returns the original response and sends nothing. Use it for any retry logic. A send that was refused with `text_agreement_required` goes again under a new key once the phone is confirmed: for 24 hours the old key answers with the refusal.
 
 **Exit codes** (branch on these, not on prose):
 
@@ -39,7 +41,7 @@ An email address is verified the same way (from version 0.2.0): `pombity verify 
 | 2 | usage or configuration error (bad flags, missing key/url/tenant) |
 | 3 | the API refused with a named catalog code — the code is on stderr (`pombity: <code>: …`) and, with `--json`, the full error body is on stdout |
 
-Every API error carries a machine-readable `code` from the service's test-locked catalog (`invalid_api_key`, `quota_exceeded`, `destination_not_verified`, `content_refused`, `account_suspended`, `number_awaiting_carrier_approval`, …).
+Every API error carries a machine-readable `code` from the service's test-locked catalog (`invalid_api_key`, `quota_exceeded`, `destination_not_verified`, `text_agreement_required`, `not_implemented`, `content_refused`, `account_suspended`, `number_awaiting_carrier_approval`, …).
 
 ## Install
 
@@ -78,7 +80,7 @@ Every command accepts `--json`, `--tenant <id>`, `--api-url <url>`.
 | `report [--correlation <id>] [--since <iso>] [--until <iso>] [--mode live\|sandbox]` | The message log. |
 | `usage` | This month's counts, caps, and account standing. |
 | `keys list` / `keys create --name <n> [--mode live\|sandbox]` / `keys revoke --id <id>` | Key lifecycle. A created key is shown **once**. Rotate = create, move over, revoke. |
-| `verify request --phone <p>` / `verify confirm --phone <p> --code <c>` / `verify list` / `verify remove --phone <p>` | Verified destinations for free-tier live sends. |
+| `verify request --phone <p> [--verify-by optInPage\|codeOnly]` / `verify confirm --phone <p> --code <c>` / `verify list` / `verify remove --phone <p>` | Verified destinations for free-tier live sends. `--verify-by` from 0.3.0. |
 | `verify request --email <e>` / `verify confirm --email <e> --code <c>` / `verify remove --email <e>` | The same for an email address (0.2.0). Exactly one of `--phone` or `--email`. |
 
 ## Development

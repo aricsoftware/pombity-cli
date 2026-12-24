@@ -1,0 +1,4 @@
+{
+  "error": "verifyBy is for a phone. Leave verifyBy out when an email address is confirmed.",
+  "code": "invalid_request"
+}

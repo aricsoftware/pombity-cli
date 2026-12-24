@@ -1,0 +1,243 @@
+// A phone is confirmed on the opt-in page. `verify request --phone` takes
+// --verify-by and hands its value to the service as `verifyBy`, as typed.
+// After `opt-in-link-sent` the link stands on a line of its own; after the
+// refusal `text_agreement_required` the link is the one line on standard
+// output. Every other refusal is printed in the service's own sentence.
+// Each case replays an answer recorded from the service
+// (scripts/record-fixtures.js).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { replayServer, runCli, repoRoot, TEST_KEY } from './helpers.js';
+import { MADE_UP_TOKEN, replaceLinkTokens, assertNoRealToken } from '../scripts/link-tokens.js';
+
+const fixture = (name) =>
+  JSON.parse(readFileSync(join(repoRoot, 'tests', 'fixtures', `${name}.json`), 'utf8'));
+
+async function replay(name, { json = false, argv } = {}) {
+  const recorded = fixture(name);
+  const server = await replayServer(recorded.response);
+  try {
+    const result = await runCli([...(argv ?? recorded.argv), ...(json ? ['--json'] : [])], {
+      POMBITY_API_URL: server.url,
+      POMBITY_API_KEY: TEST_KEY,
+      POMBITY_TENANT_ID: recorded.tenant,
+    });
+    return { recorded, result, sent: server.received[0] };
+  } finally {
+    await server.close();
+  }
+}
+
+// The form of a link: the page's address and a token of 64 hex characters.
+const LINK = /^https:\/\/\S+#[0-9a-f]{64}$/;
+
+test('--verify-by optInPage sends verifyBy and prints the link on a line of its own', async () => {
+  const { recorded, result, sent } = await replay('verify-request-opt-in-page');
+
+  assert.deepEqual(recorded.argv.slice(0, 2), ['verify', 'request']);
+  assert.ok(recorded.argv.includes('--verify-by'));
+  assert.equal(sent.body.verifyBy, 'optInPage');
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const { link, expiresAt } = recorded.response.body;
+  assert.match(link, LINK);
+  assert.equal(
+    result.stdout,
+    `no code texted yet; the link is good until ${expiresAt}\n` +
+      `${link}\n` +
+      'give the link to the holder of the phone; the page texts the code after they agree\n',
+  );
+});
+
+test('without --verify-by no verifyBy is sent, as before', async () => {
+  const { sent } = await replay('verify-request');
+  assert.equal('verifyBy' in sent.body, false);
+});
+
+test('text_agreement_required: the refusal on standard error, the link alone on standard output', async () => {
+  const { recorded, result, sent } = await replay('verify-request-agreement-required');
+
+  assert.equal('verifyBy' in sent.body, false);
+  const body = recorded.response.body;
+  assert.equal(body.code, 'text_agreement_required');
+  assert.match(body.link, LINK);
+  assert.equal(result.code, 3);
+  assert.equal(result.stderr, `pombity: text_agreement_required: ${body.error}\n`);
+  assert.equal(result.stdout, `${body.link}\n`);
+});
+
+test('text_agreement_required with --json: standard output is the whole answer', async () => {
+  const { recorded, result } = await replay('verify-request-agreement-required', { json: true });
+
+  assert.equal(result.code, 3);
+  assert.deepEqual(JSON.parse(result.stdout), recorded.response.body);
+  assert.equal(typeof recorded.response.body.expiresAt, 'string');
+});
+
+test('--verify-by codeOnly is refused with not_implemented, in the service\'s sentence', async () => {
+  const { recorded, result, sent } = await replay('verify-request-code-only');
+
+  assert.equal(sent.body.verifyBy, 'codeOnly');
+  assert.equal(recorded.response.status, 501);
+  assert.equal(result.code, 3);
+  assert.equal(result.stderr, `pombity: not_implemented: ${recorded.response.body.error}\n`);
+  assert.equal(result.stdout, '');
+});
+
+for (const name of [
+  'verify-request-opt-in-page-not-asked',
+  'verify-request-verify-by-unknown',
+  'verify-request-verify-by-email',
+]) {
+  test(`${name}: invalid_request in the service's sentence, and nothing on standard output`, async () => {
+    const { recorded, result } = await replay(name);
+
+    assert.equal(recorded.response.body.code, 'invalid_request');
+    assert.equal(result.code, 3);
+    assert.equal(result.stderr, `pombity: invalid_request: ${recorded.response.body.error}\n`);
+    assert.equal(result.stdout, '');
+  });
+}
+
+test('the value of --verify-by goes to the service as typed; the tool checks nothing', async () => {
+  const { recorded, sent } = await replay('verify-request-verify-by-unknown');
+  const typed = recorded.argv[recorded.argv.indexOf('--verify-by') + 1];
+
+  assert.notEqual(typed, 'optInPage');
+  assert.notEqual(typed, 'codeOnly');
+  assert.equal(sent.body.verifyBy, typed);
+});
+
+test('--verify-by with --email is sent as typed and the service refuses it', async () => {
+  const { sent } = await replay('verify-request-verify-by-email');
+
+  assert.equal(typeof sent.body.email, 'string');
+  assert.equal('phone' in sent.body, false);
+  assert.equal(sent.body.verifyBy, 'optInPage');
+});
+
+test('a send to a phone that has not agreed: text_agreement_required, and no link line', async () => {
+  const { recorded, result } = await replay('send-agreement-required');
+
+  const body = recorded.response.body;
+  assert.equal(body.code, 'text_agreement_required');
+  assert.equal(result.code, 3);
+  assert.equal(result.stderr, `pombity: text_agreement_required: ${body.error}\n`);
+  // A send makes no link, so this refusal carries none.
+  assert.equal(body.link, undefined);
+  assert.equal(result.stdout, '');
+});
+
+// What the tool does with an answer that is not as the service gives it.
+async function madeUp(response, argv) {
+  const server = await replayServer(response);
+  try {
+    return await runCli(argv, {
+      POMBITY_API_URL: server.url, POMBITY_API_KEY: TEST_KEY, POMBITY_TENANT_ID: 'cli-dev-agreement',
+    });
+  } finally {
+    await server.close();
+  }
+}
+const ASK = ['verify', 'request', '--phone', '+14785550125', '--verify-by', 'optInPage'];
+
+test('an answer opt-in-link-sent without a link or a time prints the answer whole, never the word undefined', async () => {
+  for (const body of [
+    { tenantId: 'cli-dev-agreement', status: 'opt-in-link-sent', expiresAt: '2026-01-01T00:00:00+00:00' },
+    { tenantId: 'cli-dev-agreement', status: 'opt-in-link-sent', link: 'https://example.com/opt-in.html#' + 'ab'.repeat(32) },
+    { tenantId: 'cli-dev-agreement', status: 'opt-in-link-sent', link: 7, expiresAt: null },
+  ]) {
+    const result = await madeUp({ status: 200, headers: { 'content-type': 'application/json' }, body }, ASK);
+    assert.equal(result.code, 0);
+    assert.ok(!result.stdout.includes('undefined'), result.stdout);
+    assert.deepEqual(JSON.parse(result.stdout), body);
+  }
+});
+
+test('the link of a refusal is printed only where it is text without white space, and only for text_agreement_required', async () => {
+  const refuse = (body) => madeUp({ status: 400, headers: { 'content-type': 'application/json' }, body }, ASK);
+  const link = 'https://example.com/opt-in.html#' + 'ab'.repeat(32);
+  const text = { error: 'A made-up refusal.', code: 'text_agreement_required' };
+  assert.equal((await refuse({ ...text, link })).stdout, link + '\n');
+  for (const other of ['', 'two\nlines', 'a b', 7, null, { a: 1 }]) {
+    assert.equal((await refuse({ ...text, link: other })).stdout, '', JSON.stringify(other));
+  }
+  // Another refusal that happened to carry a link prints none.
+  const another = await refuse({ error: 'A made-up refusal.', code: 'invalid_request', link });
+  assert.equal(another.stdout, '');
+  assert.equal(another.code, 3);
+});
+
+test('--verify-by is a usage error on verify confirm and on verify remove', async () => {
+  for (const argv of [
+    ['verify', 'confirm', '--phone', '+14785550125', '--code', '123456', '--verify-by', 'optInPage'],
+    ['verify', 'remove', '--phone', '+14785550125', '--verify-by', 'optInPage'],
+  ]) {
+    const result = await madeUp({ status: 200, headers: {}, body: {} }, argv);
+    assert.equal(result.code, 2, argv.join(' '));
+  }
+});
+
+test('every recorded answer and every snapshot passes the check that the recording script makes for a token', () => {
+  // Every file is read with the script's own check: behind the address of
+  // the opt-in page stands the made-up token or nothing, and no other long
+  // token stands behind a "#" anywhere.
+  let links = 0;
+  for (const folder of ['fixtures', 'snapshots']) {
+    for (const name of readdirSync(join(repoRoot, 'tests', folder))) {
+      const text = readFileSync(join(repoRoot, 'tests', folder, name), 'utf8');
+      assert.doesNotThrow(() => assertNoRealToken(text), `${folder}/${name}`);
+      links += text.split('#' + MADE_UP_TOKEN).length - 1;
+    }
+  }
+  assert.ok(links >= 4, 'the links of the two recorded answers and of their snapshots were to be found');
+});
+
+test('the recording replaces the token of a link, and refuses an answer in which anything else is left', () => {
+  const real = 'f'.repeat(64);
+  const page = 'https://example.com/opt-in.html';
+  const replaced = replaceLinkTokens({ link: `${page}#${real}`, error: `Open ${page}#${real} first.` });
+  assert.deepEqual(replaced, {
+    link: `${page}#${MADE_UP_TOKEN}`, error: `Open ${page}#${MADE_UP_TOKEN} first.`,
+  });
+  // An answer without a link passes as it is.
+  assert.deepEqual(replaceLinkTokens({ status: 'code-sent' }), { status: 'code-sent' });
+  assert.deepEqual(replaceLinkTokens(null), null);
+  for (const left of [
+    `${page}#${real}ff`, // longer
+    `${page}#${real.toUpperCase()}`, // another casing
+    `${page}#${'Ab0_-'.repeat(9)}`, // another alphabet
+    `${page}#${real.slice(0, 40)}`, // shorter
+    `${page}?t=${real}`, // not behind a "#"
+    `${page}%23${real}`,
+    `https://example.com/agree#${'Ab0_-'.repeat(9)}`, // another page
+    `https://example.com/agree#${real}x`,
+  ]) {
+    assert.throws(() => replaceLinkTokens({ link: left }), /was not replaced/, left);
+  }
+});
+
+test('an answer opt-in-link-sent whose link is no single line is printed whole', async () => {
+  for (const link of ['', 'two\nlines', 'a b']) {
+    const body = { tenantId: 'cli-dev-agreement', status: 'opt-in-link-sent', link, expiresAt: '2026-01-01T00:00:00+00:00' };
+    const result = await madeUp({ status: 200, headers: { 'content-type': 'application/json' }, body }, ASK);
+    assert.equal(result.code, 0);
+    assert.deepEqual(JSON.parse(result.stdout), body);
+  }
+});
+
+test('the summary of verify names --verify-by', async () => {
+  const result = await runCli(['verify', 'request', '--help'], {});
+  assert.equal(result.code, 0);
+  assert.equal(
+    result.stdout,
+    'Verified destinations (a phone number or an email address): pombity verify request --phone <p> [--verify-by optInPage|codeOnly] | --email <e> ; confirm --phone <p> | --email <e> --code <c> ; list ; remove --phone <p> | --email <e>\n',
+  );
+});
+
+test('the version is 0.3.0', async () => {
+  const result = await runCli(['--version'], {});
+  assert.equal(result.stdout, '0.3.0\n');
+});

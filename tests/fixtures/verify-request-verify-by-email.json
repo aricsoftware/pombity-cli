@@ -1,0 +1,30 @@
+{
+  "recordedAt": "2026-12-24T11:47:06.281Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "request",
+    "--email",
+    "dana@example.com",
+    "--verify-by",
+    "optInPage"
+  ],
+  "tenant": "cli-dev-agreement",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations",
+    "body": {
+      "tenantId": "cli-dev-agreement",
+      "email": "dana@example.com",
+      "verifyBy": "optInPage"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "verifyBy is for a phone. Leave verifyBy out when an email address is confirmed.",
+      "code": "invalid_request"
+    }
+  },
+  "exitCode": 3
+}

@@ -1,0 +1,29 @@
+{
+  "recordedAt": "2026-12-24T11:47:06.281Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "request",
+    "--phone",
+    "+14785550125"
+  ],
+  "tenant": "cli-dev-agreement",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations",
+    "body": {
+      "tenantId": "cli-dev-agreement",
+      "phone": "+14785550125"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "This request texted no code. Before a text can go from this account's sending number to a phone, the holder of that phone has to agree on the opt-in page. Give this link to the holder of the phone, and do not open it for them. On the page they type the phone's number, tick the box, and click the button. A code is texted only after that click. They type the code on the page, or give it to you for the confirm call. The link is good until 2026-12-22T15:00:00Z: https://example.com/opt-in.html#0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "code": "text_agreement_required",
+      "link": "https://example.com/opt-in.html#0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "expiresAt": "2026-12-22T15:00:00+00:00"
+    }
+  },
+  "exitCode": 3
+}

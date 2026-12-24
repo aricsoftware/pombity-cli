@@ -1,0 +1,4 @@
+{
+  "error": "verifyBy must be \"optInPage\" or \"codeOnly\", not \"page\".",
+  "code": "invalid_request"
+}

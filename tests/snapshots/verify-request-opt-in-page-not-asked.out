@@ -1,0 +1,4 @@
+{
+  "error": "verifyBy optInPage cannot be used on this account's sending number (+18335550101): that number does not ask for the agreement on the opt-in page. Leave verifyBy out.",
+  "code": "invalid_request"
+}

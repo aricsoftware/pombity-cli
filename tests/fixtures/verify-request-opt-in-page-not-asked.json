@@ -1,0 +1,30 @@
+{
+  "recordedAt": "2026-12-24T11:47:06.281Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "request",
+    "--phone",
+    "+14785550124",
+    "--verify-by",
+    "optInPage"
+  ],
+  "tenant": "cli-dev",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations",
+    "body": {
+      "tenantId": "cli-dev",
+      "phone": "+14785550124",
+      "verifyBy": "optInPage"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "verifyBy optInPage cannot be used on this account's sending number (+18335550101): that number does not ask for the agreement on the opt-in page. Leave verifyBy out.",
+      "code": "invalid_request"
+    }
+  },
+  "exitCode": 3
+}

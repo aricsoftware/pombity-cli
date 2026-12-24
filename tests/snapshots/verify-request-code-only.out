@@ -1,0 +1,4 @@
+{
+  "error": "Confirming a phone by code only is not implemented. It is disabled temporarily. Use verifyBy optInPage.",
+  "code": "not_implemented"
+}
