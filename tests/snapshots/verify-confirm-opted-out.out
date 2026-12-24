@@ -1,0 +1,4 @@
+{
+  "error": "The phone +14785550126 opted out by text after this code was sent. The code is no longer accepted, and the phone is not confirmed. The holder of the phone can text START to the sending number and then agree again on the opt-in page, which texts a new code.",
+  "code": "destination_opted_out"
+}

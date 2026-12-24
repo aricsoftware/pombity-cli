@@ -51,6 +51,20 @@ test('--verify-by optInPage sends verifyBy and prints the link on a line of its 
   );
 });
 
+test('destination_opted_out: a code typed after a STOP is refused in the service\'s own sentence', async () => {
+  const { recorded, result, sent } = await replay('verify-confirm-opted-out');
+
+  assert.deepEqual(recorded.argv.slice(0, 2), ['verify', 'confirm']);
+  assert.equal(sent.url, '/v1/verified-destinations/confirm');
+  assert.equal(sent.body.code, '000000');
+  assert.equal(recorded.response.body.code, 'destination_opted_out');
+  assert.ok(recorded.response.status >= 400);
+  assert.equal(result.code, 3);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, `pombity: destination_opted_out: ${recorded.response.body.error}\n`);
+  assert.match(recorded.response.body.error, /START/);
+});
+
 test('without --verify-by no verifyBy is sent, as before', async () => {
   const { sent } = await replay('verify-request');
   assert.equal('verifyBy' in sent.body, false);

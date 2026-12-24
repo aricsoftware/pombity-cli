@@ -1,0 +1,30 @@
+{
+  "recordedAt": "2026-12-24T21:18:29.059Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "confirm",
+    "--phone",
+    "+14785550126",
+    "--code",
+    "000000"
+  ],
+  "tenant": "cli-dev-agreement",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations/confirm",
+    "body": {
+      "tenantId": "cli-dev-agreement",
+      "phone": "+14785550126",
+      "code": "000000"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "The phone +14785550126 opted out by text after this code was sent. The code is no longer accepted, and the phone is not confirmed. The holder of the phone can text START to the sending number and then agree again on the opt-in page, which texts a new code.",
+      "code": "destination_opted_out"
+    }
+  },
+  "exitCode": 3
+}

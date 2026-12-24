@@ -329,6 +329,24 @@ await record(
   },
 );
 
+// A code typed after a STOP. It is recorded only against a host on which
+// the holder of RECORD_OPTED_OUT_PHONE agreed on the opt-in page under the
+// agreement tenant, was texted a code, and then opted out. No real code is
+// needed: the service refuses before it looks at the code.
+const optedOutPhone = process.env.RECORD_OPTED_OUT_PHONE;
+if (optedOutPhone && selected('verify-confirm-opted-out')) {
+  await record(
+    'verify-confirm-opted-out',
+    ['verify', 'confirm', '--phone', optedOutPhone, '--code', '000000'],
+    {
+      method: 'POST',
+      path: '/v1/verified-destinations/confirm',
+      body: { tenantId: agreementTenant, phone: optedOutPhone, code: '000000' },
+    },
+    onThePage,
+  );
+}
+
 // A live send to a phone whose holder has not agreed. A live send needs a
 // live key, minted for the one request. It is revoked straight after, and
 // the recording says so loudly if the revoke was refused.

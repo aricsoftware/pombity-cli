@@ -23,6 +23,7 @@ A phone is confirmed on the opt-in page (from version 0.3.0). `pombity verify re
 
 - **Consent**: the service keeps the consent ledger. A send to a number that opted out (STOP) or never opted in is refused or recorded `Blocked` — that is correct behavior, not an error to retry.
 - **STOP / HELP** are handled by the service on every number it sends from. Never send your own opt-out instructions or re-text a number after a STOP.
+- **What the service adds to a text**: your account's name in front and "Reply STOP to opt out, HELP for help." behind. On the Free plan "Msg sent via Pombity." stands before that line. Write none of it into `--body`. Segments are counted on the text as it is sent, and `pombity preview` shows that count.
 - **Quiet hours**: non-emergency texts are held overnight in the recipient's time zone. A `Blocked`/held result at night is the rule working. A send to the key holder's own verified number is never held.
 - **Quotas**: refusals come back as `quota_exceeded` with the cap, honest usage, and the reset moment (`resetsAt`). Do not retry before it; check `pombity usage`.
 - **Velocity**: a burst past the per-key limit answers HTTP 429 with `Retry-After`. Back off exactly that long.
