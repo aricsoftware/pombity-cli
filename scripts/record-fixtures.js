@@ -52,6 +52,20 @@ const agreementTenant = process.env.RECORD_AGREEMENT_TENANT ?? 'cli-dev-agreemen
 const agreementPhone = process.env.RECORD_AGREEMENT_PHONE ?? '+14785550125';
 const only = process.env.RECORD_ONLY ? new RegExp(process.env.RECORD_ONLY) : null;
 const selected = (name) => !only || only.test(name);
+const optedOutPhone = process.env.RECORD_OPTED_OUT_PHONE;
+// Before the first call: every phone that would be written into a fixture
+// is a made-up one, or nothing is recorded at all.
+for (const [name, value] of [
+  ['RECORD_PHONE', phone],
+  ['RECORD_VERIFY_PHONE', verifyPhone],
+  ['RECORD_AGREEMENT_PHONE', agreementPhone],
+  ['RECORD_OPTED_OUT_PHONE', optedOutPhone],
+]) {
+  if (value !== undefined && !isMadeUpPhone(value)) {
+    console.error(`${name} is not a made-up phone (+1, an area code, 555, 01xx): nothing is recorded.`);
+    process.exit(2);
+  }
+}
 if (!adminKey || !sandboxKey) {
   console.error('RECORD_ADMIN_KEY and RECORD_SANDBOX_KEY are required.');
   process.exit(2);
@@ -339,11 +353,7 @@ await record(
 // the holder of RECORD_OPTED_OUT_PHONE agreed on the opt-in page under the
 // agreement tenant, was texted a code, and then opted out. No real code is
 // needed: the service refuses before it looks at the code.
-const optedOutPhone = process.env.RECORD_OPTED_OUT_PHONE;
-if (optedOutPhone && !isMadeUpPhone(optedOutPhone)) {
-  console.error('RECORD_OPTED_OUT_PHONE is not a made-up phone (+1, an area code, 555, 01xx): nothing is recorded for it.');
-  process.exitCode = 1;
-} else if (!optedOutPhone && selected('verify-confirm-opted-out')) {
+if (!optedOutPhone && selected('verify-confirm-opted-out')) {
   console.log('verify-confirm-opted-out: left as it is (RECORD_OPTED_OUT_PHONE is not set)');
 } else if (optedOutPhone && selected('verify-confirm-opted-out')) {
   await record(

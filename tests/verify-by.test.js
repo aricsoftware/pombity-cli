@@ -276,9 +276,24 @@ test('every phone in a recorded answer and in a snapshot is a made-up one', () =
   for (const folder of ['fixtures', 'snapshots']) {
     for (const name of readdirSync(join(repoRoot, 'tests', folder))) {
       const text = readFileSync(join(repoRoot, 'tests', folder, name), 'utf8');
-      for (const phone of text.match(/\+\d{8,15}/g) ?? []) {
+      // Written with a plus, or with %2B in a recorded path.
+      for (const found of text.match(/(\+|%2B)\d{8,15}/gi) ?? []) {
+        const phone = found.replace(/^%2B/i, '+');
         assert.equal(isMadeUpPhone(phone), true, `${folder}/${name}: ${phone}`);
       }
     }
+  }
+});
+
+test('the recording script stops before its first call where a phone that it is given is not made up', async () => {
+  const { spawnSync } = await import('node:child_process');
+  for (const name of ['RECORD_PHONE', 'RECORD_VERIFY_PHONE', 'RECORD_AGREEMENT_PHONE', 'RECORD_OPTED_OUT_PHONE']) {
+    const run = spawnSync(process.execPath, [join(repoRoot, 'scripts', 'record-fixtures.js')], {
+      // No host stands at this address: a script that went on would fail on its first call instead.
+      env: { PATH: process.env.PATH, RECORD_URL: 'http://127.0.0.1:9', RECORD_ADMIN_KEY: 'x', RECORD_SANDBOX_KEY: 'x', [name]: '+14780000126' },
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 2, `${name}: ${run.stderr}`);
+    assert.match(run.stderr, new RegExp(`${name} is not a made-up phone`));
   }
 });
