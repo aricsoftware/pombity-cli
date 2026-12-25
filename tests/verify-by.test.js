@@ -299,7 +299,21 @@ test('the recording script stops before its first call where a phone that it is 
 });
 
 // A stand-in for the host, for the recording script alone: it answers every
-// request with one body and keeps what was asked.
+// request with one body, or with what a function makes of the request, and
+// keeps what was asked. A test that expects the script to write nothing puts
+// the recorded files back as they were, so that a red run leaves no file changed.
+const recordedFile = (name) => join(repoRoot, 'tests', 'fixtures', `${name}.json`);
+async function keeping(names, run) {
+  const before = names.map((name) => readFileSync(recordedFile(name), 'utf8'));
+  try {
+    await run(before);
+  } finally {
+    const { writeFileSync } = await import('node:fs');
+    names.forEach((name, at) => {
+      if (readFileSync(recordedFile(name), 'utf8') !== before[at]) writeFileSync(recordedFile(name), before[at]);
+    });
+  }
+}
 async function recordingAgainst(body, only) {
   const { createServer } = await import('node:http');
   const { spawn } = await import('node:child_process');
@@ -309,7 +323,7 @@ async function recordingAgainst(body, only) {
     req.resume();
     req.on('end', () => {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(body));
+      res.end(JSON.stringify(typeof body === 'function' ? body(req) : body));
     });
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
@@ -335,23 +349,41 @@ async function recordingAgainst(body, only) {
 
 test('the recording script changes nothing at the host and writes nothing where the sending number that it reads is not made up', async () => {
   const names = ['verify-request-number-awaiting-approval', 'send-number-awaiting-approval'];
-  const file = (name) => join(repoRoot, 'tests', 'fixtures', `${name}.json`);
-  const before = names.map((name) => readFileSync(file(name), 'utf8'));
-  // A number that no carrier gives out, and that is not of the range kept for examples.
-  const run = await recordingAgainst({ id: 'cli-dev', sendingNumber: '+18330000100' }, 'number-awaiting-approval$');
-  assert.equal(run.status, 2, run.stderr);
-  assert.match(run.stderr, /the sending number of cli-dev is not a made-up number/);
-  assert.deepEqual(run.asked, ['GET /v1/tenants/cli-dev']);
-  assert.deepEqual(names.map((name) => readFileSync(file(name), 'utf8')), before);
+  await keeping(names, async (before) => {
+    // A number that no carrier gives out, and that is not of the range kept for examples.
+    const run = await recordingAgainst({ id: 'cli-dev', sendingNumber: '+18330000100' }, 'number-awaiting-approval$');
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /the sending number of cli-dev is not a made-up number/);
+    assert.deepEqual(run.asked, ['GET /v1/tenants/cli-dev']);
+    assert.deepEqual(names.map((name) => readFileSync(recordedFile(name), 'utf8')), before);
+  });
 });
 
 test('the recording script writes no answer that holds a phone or a sending number that is not made up', async () => {
-  const file = join(repoRoot, 'tests', 'fixtures', 'keys-list.json');
-  const before = readFileSync(file, 'utf8');
-  for (const written of ['+18330000100', '%2B18330000100']) {
-    const run = await recordingAgainst({ keys: [], note: `sent from ${written}` }, '^keys-list$');
+  await keeping(['keys-list'], async ([before]) => {
+    for (const written of ['+18330000100', '%2B18330000100']) {
+      const run = await recordingAgainst({ keys: [], note: `sent from ${written}` }, '^keys-list$');
+      assert.equal(run.status, 2, run.stderr);
+      assert.match(run.stderr, /keys-list: the answer holds a number that is not made up/);
+      assert.equal(readFileSync(recordedFile('keys-list'), 'utf8'), before);
+    }
+  });
+});
+
+test('where the recording script refuses an answer in the middle of a step, it still puts back what it changed at the host', async () => {
+  const names = ['verify-request-number-awaiting-approval', 'send-number-awaiting-approval'];
+  await keeping(names, async () => {
+    // The account's sending number is a made-up one; the answer to the send names one that is not.
+    const run = await recordingAgainst((req) => {
+      if (req.method === 'POST' && req.url === '/v1/messages') return { error: 'refused from +18330000100' };
+      if (req.method === 'POST' && req.url === '/v1/keys') return { id: 'key-1', key: 'x' };
+      return { id: 'cli-dev', sendingNumber: '+18335550100' };
+    }, 'number-awaiting-approval$');
     assert.equal(run.status, 2, run.stderr);
-    assert.match(run.stderr, /keys-list: the answer holds a number that is not made up/);
-    assert.equal(readFileSync(file, 'utf8'), before);
-  }
+    assert.match(run.stderr, /send-number-awaiting-approval: the answer holds a number that is not made up/);
+    assert.deepEqual(run.asked.slice(-2), [
+      'DELETE /v1/keys/key-1?tenantId=cli-dev',
+      'PUT /v1/numbers/%2B18335550100',
+    ]);
+  });
 });

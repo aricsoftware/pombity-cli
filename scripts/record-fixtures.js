@@ -71,6 +71,18 @@ if (!adminKey || !sandboxKey) {
   process.exit(2);
 }
 
+// An answer that is refused ends the script with exit code 2 and its one
+// sentence, after every `finally` on the way has run.
+class NotWritten extends Error {}
+process.on('uncaughtException', (error) => {
+  if (error instanceof NotWritten) {
+    console.error(error.message);
+    process.exit(2);
+  }
+  console.error(error);
+  process.exit(1);
+});
+
 const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'tests', 'fixtures');
 const recordedAt = new Date().toISOString();
 
@@ -114,8 +126,9 @@ async function record(name, argv, { method, path, body, headers }, { redact, key
   // with a plus, or with %2B in a path.
   for (const found of text.match(/(\+|%2B)\d{8,15}/gi) ?? []) {
     if (!isMadeUpPhone(found.replace(/^%2B/i, '+'))) {
-      console.error(`${name}: the answer holds a number that is not made up (+1, an area code, 555, 01xx): it is not written.`);
-      process.exit(2);
+      // Thrown, not an exit: a step that changed something at the host puts
+      // it back in its `finally` before the script ends.
+      throw new NotWritten(`${name}: the answer holds a number that is not made up (+1, an area code, 555, 01xx): it is not written.`);
     }
   }
   writeFileSync(join(fixturesDir, `${name}.json`), text);
