@@ -108,7 +108,17 @@ async function record(name, argv, { method, path, body, headers }, { redact, key
     response,
     exitCode: response.status < 400 ? 0 : response.body?.code ? 3 : 1,
   };
-  writeFileSync(join(fixturesDir, `${name}.json`), JSON.stringify(fixture, null, 2) + '\n');
+  const text = JSON.stringify(fixture, null, 2) + '\n';
+  // A number that the host gave, such as the account's sending number, is
+  // held to the same rule as a phone that the script is given: written
+  // with a plus, or with %2B in a path.
+  for (const found of text.match(/(\+|%2B)\d{8,15}/gi) ?? []) {
+    if (!isMadeUpPhone(found.replace(/^%2B/i, '+'))) {
+      console.error(`${name}: the answer holds a number that is not made up (+1, an area code, 555, 01xx): it is not written.`);
+      process.exit(2);
+    }
+  }
+  writeFileSync(join(fixturesDir, `${name}.json`), text);
   console.log(`${name}: ${response.status}`);
   return response;
 }
@@ -258,6 +268,11 @@ if (awaitingNames.some(selected)) {
   if (!number) {
     console.error(`tenant ${tenant} has no sending number; cannot record the awaiting-approval fixtures`);
     process.exit(1);
+  }
+  // Before the number's status is changed: its refusals name the number.
+  if (!isMadeUpPhone(number)) {
+    console.error(`the sending number of ${tenant} is not a made-up number (+1, an area code, 555, 01xx): nothing is changed at the host and nothing is recorded.`);
+    process.exit(2);
   }
   const setStatus = (status) =>
     call(adminKey, 'PUT', `/v1/numbers/${encodeURIComponent(number)}`, { body: { status } });

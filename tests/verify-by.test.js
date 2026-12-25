@@ -297,3 +297,61 @@ test('the recording script stops before its first call where a phone that it is 
     assert.match(run.stderr, new RegExp(`${name} is not a made-up phone`));
   }
 });
+
+// A stand-in for the host, for the recording script alone: it answers every
+// request with one body and keeps what was asked.
+async function recordingAgainst(body, only) {
+  const { createServer } = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  const asked = [];
+  const server = createServer((req, res) => {
+    asked.push(`${req.method} ${req.url}`);
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body));
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  try {
+    const child = spawn(process.execPath, [join(repoRoot, 'scripts', 'record-fixtures.js')], {
+      env: {
+        PATH: process.env.PATH,
+        RECORD_URL: `http://127.0.0.1:${server.address().port}`,
+        RECORD_ADMIN_KEY: 'x',
+        RECORD_SANDBOX_KEY: 'x',
+        RECORD_ONLY: only,
+      },
+    });
+    let stderr = '';
+    child.stderr.on('data', (part) => { stderr += part; });
+    child.stdout.resume();
+    const status = await new Promise((ok) => child.on('exit', ok));
+    return { status, stderr, asked };
+  } finally {
+    await new Promise((ok) => server.close(ok));
+  }
+}
+
+test('the recording script changes nothing at the host and writes nothing where the sending number that it reads is not made up', async () => {
+  const names = ['verify-request-number-awaiting-approval', 'send-number-awaiting-approval'];
+  const file = (name) => join(repoRoot, 'tests', 'fixtures', `${name}.json`);
+  const before = names.map((name) => readFileSync(file(name), 'utf8'));
+  // A number that no carrier gives out, and that is not of the range kept for examples.
+  const run = await recordingAgainst({ id: 'cli-dev', sendingNumber: '+18330000100' }, 'number-awaiting-approval$');
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /the sending number of cli-dev is not a made-up number/);
+  assert.deepEqual(run.asked, ['GET /v1/tenants/cli-dev']);
+  assert.deepEqual(names.map((name) => readFileSync(file(name), 'utf8')), before);
+});
+
+test('the recording script writes no answer that holds a phone or a sending number that is not made up', async () => {
+  const file = join(repoRoot, 'tests', 'fixtures', 'keys-list.json');
+  const before = readFileSync(file, 'utf8');
+  for (const written of ['+18330000100', '%2B18330000100']) {
+    const run = await recordingAgainst({ keys: [], note: `sent from ${written}` }, '^keys-list$');
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /keys-list: the answer holds a number that is not made up/);
+    assert.equal(readFileSync(file, 'utf8'), before);
+  }
+});
