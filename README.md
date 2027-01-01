@@ -16,8 +16,8 @@ pombity verify request --phone +14785550123 --verify-by optInPage --json   # ans
 # or take the person's agreement on your own page:
 pombity verify statement --json                            # the agreement text for your page, with its GUID
 pombity verify request --phone +14785550123 --verify-by codeOnly --statement-guid <GUID> --json   # after the person ticked the box: texts the code
-# then, on either way:
-pombity verify confirm --phone +14785550123 --code 123456 --json            # or the code is typed on the opt-in page
+# then confirm with the code (on the opt-in page the holder can type it there instead):
+pombity verify confirm --phone +14785550123 --code 123456 --json
 ```
 
 An email address is verified the same way (from version 0.2.0): `pombity verify request --email you@example.com`, then `pombity verify confirm --email you@example.com --code 123456`. The code arrives by email.

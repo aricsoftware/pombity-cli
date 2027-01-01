@@ -339,7 +339,8 @@ export const commands = {
             ].join('\n');
           }
           const first = b.status === 'already-verified' ? 'already verified' : `code sent; expires ${b.expiresAt}`;
-          // The request named an agreement text that was replaced since.
+          // The agreement text that the request named is not the current one
+          // of the account's sending number.
           return b.statementCurrent === false
             ? `${first}\nthe agreement text is not the current one: run "pombity verify statement" before the next person sees your page`
             : first;

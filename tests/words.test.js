@@ -2,55 +2,98 @@
 // help, and the package file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { runCli, repoRoot } from './helpers.js';
 import { commands } from '../src/commands.js';
 
 const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
-const packageFile = readFileSync(join(repoRoot, 'package.json'), 'utf8');
+const lines = readme.split('\n');
+const once = (line) => lines.filter((other) => other === line).length === 1;
 
-// The service's formal name, in any casing and with any white space between
-// its words, a line break too. The private sector sees "Pombity" alone.
-const FORMAL_NAME = /aric\s+communication\s+service/i;
+// One name is kept out of this repository, and so it does not stand in this
+// file either. The search knows it by three digests: of its three words in
+// lower case with one space between them, of the same with an s behind them,
+// and of the three written as one word. A text is folded before it is
+// searched: lower case, and cut into words at everything that is no letter,
+// so that no casing, no white space, no line break, and no sign between the
+// words hides the name. To prove the digests, write the name into a copy of
+// a file of this repository and see the second test below fail.
+const KEPT_OUT = [
+  'd569539ed622333111b7620e85696b3b692a5d03f1e7e7953dd6c82db3c5dd35',
+  'f1fff3de04ee4522f2fbc69ee55c20d7accc5d5a56d9e10f681c14cf88f9eec7',
+  'fbbb4e3e3d9c92bfe55094f072394bd6de2815058bbe3370011f894e29defc14',
+];
+const digestOf = (text) => createHash('sha256').update(text).digest('hex');
+function holdsPhrase(text, digests) {
+  const words = text.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 0);
+  return words.some(
+    (word, at) => digests.includes(digestOf(word)) || digests.includes(digestOf(words.slice(at, at + 3).join(' '))),
+  );
+}
 
-test('the check for the formal name finds it in any casing and over a line break', () => {
-  for (const text of ['Aric Communication Service', 'ARIC COMMUNICATION SERVICE', 'the aric\ncommunication  service', 'Aric\tCommunication\r\nService']) {
-    assert.match(text, FORMAL_NAME);
+test('the search for a name finds its three words in any casing, over a line break, with a sign between them, and written as one word', () => {
+  // A stand-in for the name, so that the search is proven without the name.
+  const standIn = [digestOf('quiet example phrase'), digestOf('quiet example phrases'), digestOf('quietexamplephrase')];
+  for (const text of [
+    'Quiet Example Phrase', 'QUIET EXAMPLE PHRASE', 'the quiet\nexample  phrase stands here', 'Quiet\tExample\r\nPhrase',
+    'quiet-example_phrase', '(Quiet Example Phrase)', 'Quiet Example Phrases', "Quiet Example Phrase's", 'QuietExamplePhrase',
+  ]) {
+    assert.equal(holdsPhrase(text, standIn), true, JSON.stringify(text));
   }
-  for (const text of ['Azure Communication Services', 'Aric Software', 'Communication Service']) {
-    assert.doesNotMatch(text, FORMAL_NAME);
+  for (const text of ['Quiet Example', 'Example Phrase', 'quiet example of a phrase', 'quieter example phrase', '']) {
+    assert.equal(holdsPhrase(text, standIn), false, JSON.stringify(text));
+  }
+  // What the search is given for the name that is kept out are three digests, and not the stand-in's.
+  assert.equal(KEPT_OUT.length, 3);
+  for (const digest of KEPT_OUT) {
+    assert.match(digest, /^[0-9a-f]{64}$/);
+    assert.ok(!standIn.includes(digest));
   }
 });
 
-test('the formal name stands in no word of the README, the help, and the package file', async () => {
-  assert.doesNotMatch(readme, FORMAL_NAME, 'README.md');
-  assert.doesNotMatch(packageFile, FORMAL_NAME, 'package.json');
+// Every file of this repository, but for git's own folder and a folder of installed packages.
+function filesOfTheRepository(folder = repoRoot) {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === '.git' || entry.name === 'node_modules') return [];
+    const path = join(folder, entry.name);
+    return entry.isDirectory() ? filesOfTheRepository(path) : [path];
+  });
+}
+
+test('the name that is kept out stands in no file of this repository and in no help text', async () => {
+  const files = filesOfTheRepository();
+  for (const searched of [
+    'README.md', 'package.json', 'LICENSE', 'bin/pombity.js', 'src/main.js', 'src/commands.js', 'src/client.js',
+    'scripts/record-fixtures.js', 'tests/words.test.js', 'docs/DOCUMENTS-OF-RECORD.md', '.github/workflows/ci.yml',
+  ]) {
+    assert.ok(files.includes(join(repoRoot, searched)), `${searched} is among the files that are searched`);
+  }
+  for (const file of files) {
+    assert.equal(holdsPhrase(readFileSync(file, 'utf8'), KEPT_OUT), false, relative(repoRoot, file));
+  }
 
   const help = await runCli(['--help'], {});
   assert.equal(help.code, 0);
-  assert.doesNotMatch(help.stdout, FORMAL_NAME, 'pombity --help');
+  assert.equal(holdsPhrase(help.stdout, KEPT_OUT), false, 'pombity --help');
   for (const [name, command] of Object.entries(commands)) {
     const forms = command.sub ? Object.keys(command.sub).map((sub) => [name, sub, '--help']) : [[name, '--help']];
     for (const argv of forms) {
       const result = await runCli(argv, {});
       assert.equal(result.code, 0, argv.join(' '));
       assert.ok(result.stdout.length > 0, argv.join(' '));
-      assert.doesNotMatch(result.stdout, FORMAL_NAME, argv.join(' '));
+      assert.equal(holdsPhrase(result.stdout, KEPT_OUT), false, argv.join(' '));
     }
   }
 });
 
-test('the table of commands names verify statement and --statement-guid, both from 0.4.0', () => {
-  const rows = readme.split('\n').filter((line) => line.startsWith('| `verify statement`'));
-  assert.equal(rows.length, 1, 'one row of the table begins with `verify statement`');
-  const [commandCell, whatItDoes] = rows[0].split(' | ').map((cell) => cell.replace(/^\| | \|$/g, ''));
-  assert.equal(
-    commandCell,
-    '`verify statement` / `verify request --phone <p> [--verify-by optInPage\\|codeOnly] [--statement-guid <GUID>]` / `verify confirm --phone <p> --code <c>` / `verify list` / `verify remove --phone <p>`',
-  );
-  assert.match(whatItDoes, /`verify statement`[^.]*`--statement-guid`[^.]*from 0\.4\.0\./);
-  assert.ok(whatItDoes.includes('`--verify-by` from 0.3.0.'));
+const VERIFY_ROW =
+  '| `verify statement` / `verify request --phone <p> [--verify-by optInPage\\|codeOnly] [--statement-guid <GUID>]` / `verify confirm --phone <p> --code <c>` / `verify list` / `verify remove --phone <p>` | Verified destinations for free-tier live sends. `--verify-by` from 0.3.0. `verify statement` prints the agreement text that your own page shows, with its GUID, and `--statement-guid` sends that GUID with the request: both from 0.4.0. |';
+
+test('the table of commands names verify statement and --statement-guid, both from 0.4.0, word for word', () => {
+  assert.ok(once(VERIFY_ROW), 'the row of the verify commands');
+  assert.equal(lines.filter((line) => line.startsWith('| `verify ')).length, 2, 'two rows begin with a verify command: a phone, and an email address');
 });
 
 test('the README does not say that --verify-by codeOnly is disabled', () => {
@@ -62,8 +105,6 @@ test('the README does not say that --verify-by codeOnly is disabled', () => {
 // The sentences below stand in the README word for word. The two workflows
 // are the exact steps by which an agent confirms a phone; beside an API
 // call each step names the MCP tool and this tool's command.
-const lines = readme.split('\n');
-const once = (line) => lines.filter((other) => other === line).length === 1;
 
 const FIRST_HEADING = "**Take a person's agreement to texts on your own page (exact steps)**";
 const FIRST_WORKFLOW = [
@@ -101,16 +142,30 @@ test('the README holds both workflows step by step, word for word, one behind th
   assert.ok(second < lines.indexOf('## Install'));
 });
 
-// The commands in the block under "The three commands that matter".
-function commandsAtTheHead() {
+// The block under "The three commands that matter", with its comments.
+const HEAD_BLOCK = [
+  'pombity send --to +14785550123 --body "hi" --json         # send a text',
+  'pombity report --id <messageId> --json                     # did it deliver?',
+  '# confirm a phone on the opt-in page:',
+  'pombity verify request --phone +14785550123 --verify-by optInPage --json   # answers with a link to the opt-in page',
+  "# or take the person's agreement on your own page:",
+  'pombity verify statement --json                            # the agreement text for your page, with its GUID',
+  'pombity verify request --phone +14785550123 --verify-by codeOnly --statement-guid <GUID> --json   # after the person ticked the box: texts the code',
+  '# then confirm with the code (on the opt-in page the holder can type it there instead):',
+  'pombity verify confirm --phone +14785550123 --code 123456 --json',
+];
+function blockAtTheHead() {
   const start = lines.indexOf('**The three commands that matter.**');
   const open = lines.indexOf('```bash', start);
   const end = lines.indexOf('```', open + 1);
   assert.ok(start !== -1 && open === start + 2 && end > open, 'the block of commands at the head');
-  return lines.slice(open + 1, end).map((line) => line.split('#')[0].trim()).filter((command) => command.length > 0);
+  return lines.slice(open + 1, end);
 }
+const commandsAtTheHead = () =>
+  blockAtTheHead().map((line) => line.split('#')[0].trim()).filter((command) => command.length > 0);
 
-test('the commands at the head of the README show both ways to confirm a phone', () => {
+test('the block at the head of the README shows both ways to confirm a phone, word for word with its comments', () => {
+  assert.deepEqual(blockAtTheHead(), HEAD_BLOCK);
   assert.deepEqual(commandsAtTheHead(), [
     'pombity send --to +14785550123 --body "hi" --json',
     'pombity report --id <messageId> --json',

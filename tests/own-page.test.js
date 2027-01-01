@@ -79,6 +79,24 @@ test('verify statement asks for the agreement text of the account and prints fou
   assert.equal(result.stdout.split('\n').length, 6, 'four lines, the words on one line, and the end of the last line');
 });
 
+test('verify statement prints the words exactly as they came: white space at their ends, a line break, and two spaces inside', async () => {
+  const body = {
+    ...fixture('verify-statement').response.body,
+    statement: '  A made-up agreement text with two spaces in front,\na line break inside,  two spaces in the middle, and a space behind. ',
+  };
+  const { result } = await madeUp({ status: 200, body }, ['verify', 'statement']);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    `statement ${body.statementGUID}\n` +
+      `texts come from ${body.sendingNumber}\n` +
+      `terms ${body.termsUrl}\n` +
+      `privacy ${body.privacyUrl}\n` +
+      `${body.statement}\n`,
+  );
+});
+
 test('verify statement --json prints the response to the API call as it came', async () => {
   const { recorded, result } = await replay('verify-statement', { json: true });
 
@@ -135,6 +153,8 @@ test('a response to verify statement that lacks one of its five values is printe
       assert.equal(result.code, 0, `${field}: ${result.stderr}`);
       assert.ok(!result.stdout.includes('undefined'), result.stdout);
       assert.deepEqual(JSON.parse(result.stdout), body, field);
+      // In the form of --json: one value a line, two spaces in.
+      assert.equal(result.stdout, JSON.stringify(body, null, 2) + '\n', field);
     }
   }
 });
@@ -147,6 +167,7 @@ test('a value of the four lines that is not one piece of text without white spac
       const { result } = await madeUp({ status: 200, body }, ['verify', 'statement']);
       assert.equal(result.code, 0, `${field}: ${result.stderr}`);
       assert.deepEqual(JSON.parse(result.stdout), body, `${field} ${JSON.stringify(value)}`);
+      assert.equal(result.stdout, JSON.stringify(body, null, 2) + '\n', `${field} ${JSON.stringify(value)}`);
     }
   }
   // The words are printed as they came, over as many lines as they have.
@@ -160,7 +181,7 @@ test('a value of the four lines that is not one piece of text without white spac
 
 // --- pombity verify request --verify-by codeOnly --statement-guid <GUID> ---
 
-test('--verify-by codeOnly without --statement-guid: the service answers missing_field, and the tool passes it on', async () => {
+test('--verify-by codeOnly without --statement-guid: the service refuses it with missing_field, and the tool passes the refusal on', async () => {
   const { recorded, result, sent } = await replay('verify-request-code-only');
 
   assert.deepEqual(sent.body, { tenantId: 'cli-dev-agreement', phone: '+14785550125', verifyBy: 'codeOnly' });
@@ -232,12 +253,12 @@ test('an agreement text that was replaced: the code is texted, and a second line
 
 test('already verified: one line, and the second line where the agreement text is not the current one (made-up responses)', async () => {
   const ask = ['verify', 'request', '--phone', '+14785550125', '--verify-by', 'codeOnly', '--statement-guid', 'ab'.repeat(16)];
-  const answer = (statementCurrent) => ({
+  const alreadyVerified = (statementCurrent) => ({
     status: 200,
     body: { tenantId: 'cli-dev-agreement', status: 'already-verified', expiresAt: null, statementCurrent },
   });
-  assert.equal((await madeUp(answer(true), ask)).result.stdout, 'already verified\n');
-  assert.equal((await madeUp(answer(false), ask)).result.stdout, `already verified\n${NOT_CURRENT}\n`);
+  assert.equal((await madeUp(alreadyVerified(true), ask)).result.stdout, 'already verified\n');
+  assert.equal((await madeUp(alreadyVerified(false), ask)).result.stdout, `already verified\n${NOT_CURRENT}\n`);
 });
 
 test('the second line is printed for statementCurrent false alone', async () => {
@@ -254,6 +275,22 @@ test('the second line is printed for statementCurrent false alone', async () => 
     );
     assert.equal(other.stdout, 'code sent; expires 2027-01-01T00:10:00+00:00\n', JSON.stringify(statementCurrent));
   }
+
+  // The second line belongs to a code that was texted and to a phone that is verified already. A link to
+  // the opt-in page keeps its three lines whatever the value says (a made-up response: the service sends
+  // the value with no link).
+  const link = 'https://example.com/opt-in.html?t=made-up-token';
+  const { result: withALink } = await madeUp(
+    { status: 200, body: { tenantId: 'cli-dev-agreement', status: 'opt-in-link-sent', link, expiresAt: '2027-01-03T00:00:00+00:00', statementCurrent: false } },
+    ['verify', 'request', '--phone', '+14785550125', '--verify-by', 'optInPage'],
+  );
+  assert.equal(withALink.code, 0, withALink.stderr);
+  assert.equal(
+    withALink.stdout,
+    'no code texted yet; the link is good until 2027-01-03T00:00:00+00:00\n' +
+      `${link}\n` +
+      'give the link to the holder of the phone; the page texts the code after they agree\n',
+  );
 });
 
 for (const [name, destination] of [

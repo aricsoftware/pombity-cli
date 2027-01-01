@@ -28,11 +28,18 @@
 // answer in which anything else is left is not written (link-tokens.js).
 //
 // The fixtures of a person who agrees on the account's own page are recorded
-// under the same second tenant: the agreement text of its sending number,
-// which comes with a GUID, and requests with --verify-by codeOnly and
-// --statement-guid. The fixture of a request that names a replaced agreement
-// text is recorded only where RECORD_REPLACED_STATEMENT_GUID holds the GUID
-// of an agreement text that this sending number had before its present one;
+// under that second tenant, but for two that record the refusals of a
+// sending number that does not ask, which go to the first tenant: the
+// agreement text of the sending number, which comes with a GUID, and
+// requests with --verify-by codeOnly and --statement-guid. The agreement
+// text is the one that the host's sending number has: give that number a
+// sample text that says of itself that it is a sample (the operator's call
+// PUT /v1/numbers/<number>, with optIn.statement), never the agreement text
+// of a real sending number. Before anything of that way is written, the
+// script asks the host for the agreement text, and it stops where the host
+// shows none. The fixture of a request that names a replaced agreement text
+// is recorded only where RECORD_REPLACED_STATEMENT_GUID holds the GUID of an
+// agreement text that this sending number had before its present one;
 // without the variable that one fixture is left as it is, and the script
 // says so.
 //
@@ -44,6 +51,10 @@
 // RECORD_ONLY=<regex> re-records only the fixtures whose name matches and
 // leaves every other fixture file untouched (their recorded answers are read
 // back from disk where a later step needs them).
+//
+// RECORD_FIXTURES_DIR=<folder> reads and writes the fixtures in that folder
+// in place of tests/fixtures/. The tests give the script a scratch folder
+// with a copy of every fixture, so that no test writes a recorded file.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,7 +104,8 @@ process.on('uncaughtException', (error) => {
   process.exit(1);
 });
 
-const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'tests', 'fixtures');
+const fixturesDir =
+  process.env.RECORD_FIXTURES_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'tests', 'fixtures');
 const recordedAt = new Date().toISOString();
 
 async function call(key, method, path, { body, headers } = {}) {
@@ -390,32 +402,37 @@ await record(
 );
 
 // --- a person agrees on the account's own page ---
-// The agreement text of the second tenant's sending number, and the same
-// call under the first tenant, whose sending number does not ask.
+// The fixtures that hold the agreement text or name its GUID. The host is
+// asked for the agreement text before one of them is written: where its
+// sending number shows none, nothing of this way is recorded. The requests
+// name the GUID that the host gives now: a fixture of the agreement text
+// that is left as it is holds the one of an earlier host.
 const statementPath = '/v1/opt-in-statement' + q({ tenantId: agreementTenant });
-const shown = await record('verify-statement', ['verify', 'statement'], { method: 'GET', path: statementPath }, onThePage);
-
-await record('verify-statement-not-asked', ['verify', 'statement'], {
-  method: 'GET',
-  path: '/v1/opt-in-statement' + q({ tenantId: tenant }),
-});
-
-// The requests below name the GUID that the host gives now: a fixture of
-// the agreement text that is left as it is holds the one of an earlier host.
 const withTheGuid = [
   'verify-request-code-only-statement',
   'verify-request-statement-guid-alone',
   'verify-request-statement-guid-email',
   'verify-request-code-only-not-asked',
 ];
-let statementGuid = shown.body?.statementGUID;
-if (withTheGuid.some(selected)) {
-  if (!selected('verify-statement')) statementGuid = (await call(adminKey, 'GET', statementPath)).body?.statementGUID;
+const ofTheOwnPage = ['verify-statement', ...withTheGuid, 'verify-request-statement-guid-unknown'];
+if (replacedStatementGuid) ofTheOwnPage.push('verify-request-code-only-statement-replaced');
+let statementGuid;
+if (ofTheOwnPage.some(selected)) {
+  statementGuid = (await call(adminKey, 'GET', statementPath)).body?.statementGUID;
   if (typeof statementGuid !== 'string') {
     console.error(`the sending number of ${agreementTenant} shows no agreement text; cannot record the fixtures of the account's own page`);
     process.exit(1);
   }
 }
+
+// The agreement text of the second tenant's sending number, and the same
+// call under the first tenant, whose sending number does not ask.
+await record('verify-statement', ['verify', 'statement'], { method: 'GET', path: statementPath }, onThePage);
+
+await record('verify-statement-not-asked', ['verify', 'statement'], {
+  method: 'GET',
+  path: '/v1/opt-in-statement' + q({ tenantId: tenant }),
+});
 
 // The person agreed on the account's own page: the agreement record is
 // written and the code is texted.
@@ -494,7 +511,9 @@ if (!optedOutPhone && selected('verify-confirm-opted-out')) {
   );
 }
 
-// A live send to a phone whose holder has not agreed. A live send needs a
+// A live send to a phone that is not confirmed for the account: its holder
+// has not agreed, or, in a run that recorded the fixtures of the account's
+// own page above, has agreed and not typed the code. A live send needs a
 // live key, minted for the one request. It is revoked straight after, and
 // the recording says so loudly if the revoke was refused.
 if (selected('send-agreement-required')) {

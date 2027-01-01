@@ -7,7 +7,8 @@
 // (scripts/record-fixtures.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { replayServer, runCli, repoRoot, TEST_KEY } from './helpers.js';
 import { MADE_UP_TOKEN, replaceLinkTokens, assertNoRealToken } from '../scripts/link-tokens.js';
@@ -276,21 +277,30 @@ test('the recording script stops before its first call where a phone that it is 
 
 // A stand-in for the host, for the recording script alone: it answers every
 // request with one body, or with what a function makes of the request, and
-// keeps what was asked. A test that expects the script to write nothing puts
-// the recorded files back as they were, so that a red run leaves no file changed.
-const recordedFile = (name) => join(repoRoot, 'tests', 'fixtures', `${name}.json`);
+// keeps what was asked. The script is given a scratch folder to write into,
+// which holds a copy of every recorded file (RECORD_FIXTURES_DIR), so that
+// no test writes a recorded file of this repository: a red run and a run
+// that is cut off leave them as they were, and no other test reads a file
+// that is half written.
+const fixturesFolder = join(repoRoot, 'tests', 'fixtures');
+const everyRecordedFile = () =>
+  Object.fromEntries(readdirSync(fixturesFolder).sort().map((name) => [name, readFileSync(join(fixturesFolder, name), 'utf8')]));
+let scratchFolder = null;
+const recordedFile = (name) => join(scratchFolder, `${name}.json`);
 async function keeping(names, run) {
-  const before = names.map((name) => readFileSync(recordedFile(name), 'utf8'));
+  const tracked = everyRecordedFile();
+  scratchFolder = mkdtempSync(join(tmpdir(), 'pombity-recording-'));
   try {
-    await run(before);
+    cpSync(fixturesFolder, scratchFolder, { recursive: true });
+    await run(names.map((name) => readFileSync(recordedFile(name), 'utf8')));
+    assert.deepEqual(everyRecordedFile(), tracked, 'no recorded file of the repository was written');
   } finally {
-    const { writeFileSync } = await import('node:fs');
-    names.forEach((name, at) => {
-      if (readFileSync(recordedFile(name), 'utf8') !== before[at]) writeFileSync(recordedFile(name), before[at]);
-    });
+    rmSync(scratchFolder, { recursive: true, force: true });
+    scratchFolder = null;
   }
 }
-async function recordingAgainst(body, only) {
+async function recordingAgainst(body, only, more = {}) {
+  assert.ok(scratchFolder, 'the recording script is started inside keeping() alone, which gives it the scratch folder');
   const { createServer } = await import('node:http');
   const { spawn } = await import('node:child_process');
   const asked = [];
@@ -311,13 +321,16 @@ async function recordingAgainst(body, only) {
         RECORD_ADMIN_KEY: 'x',
         RECORD_SANDBOX_KEY: 'x',
         RECORD_ONLY: only,
+        RECORD_FIXTURES_DIR: scratchFolder,
+        ...more,
       },
     });
     let stderr = '';
+    let stdout = '';
     child.stderr.on('data', (part) => { stderr += part; });
-    child.stdout.resume();
-    const status = await new Promise((ok) => child.on('exit', ok));
-    return { status, stderr, asked };
+    child.stdout.on('data', (part) => { stdout += part; });
+    const status = await new Promise((ok) => child.on('close', ok));
+    return { status, stderr, stdout, asked };
   } finally {
     await new Promise((ok) => server.close(ok));
   }
@@ -387,16 +400,46 @@ test('the recording script asks the host for the GUID of the agreement text wher
 });
 
 test('the recording script writes nothing of the account\'s own page where the host shows no agreement text', async () => {
+  // Every fixture of that way, the one of the agreement text too: the host is asked once, before anything is
+  // written. The selections: all of them at once, and alone each of the three that name no present GUID.
   const names = [
-    'verify-request-code-only-statement', 'verify-request-statement-guid-alone',
+    'verify-statement', 'verify-request-code-only-statement', 'verify-request-code-only-statement-replaced',
+    'verify-request-statement-guid-unknown', 'verify-request-statement-guid-alone',
     'verify-request-statement-guid-email', 'verify-request-code-only-not-asked',
   ];
-  await keeping(names, async (before) => {
-    const run = await recordingAgainst({ error: 'A made-up refusal.', code: 'not_found' }, '^verify-request-(code-only|statement-guid)-');
-    assert.equal(run.status, 1, run.stderr);
-    assert.match(run.stderr, /the sending number of cli-dev-agreement shows no agreement text/);
-    assert.deepEqual(run.asked, ['GET /v1/opt-in-statement?tenantId=cli-dev-agreement']);
-    assert.deepEqual(names.map((name) => readFileSync(recordedFile(name), 'utf8')), before);
+  const all = '^verify-(statement$|request-(code-only|statement-guid)-)';
+  assert.deepEqual(names.filter((name) => !new RegExp(all).test(name)), [], 'the first selection takes every one of them');
+  for (const selection of [
+    all, '^verify-statement$', '^verify-request-statement-guid-unknown$', '^verify-request-code-only-statement-replaced$',
+  ]) {
+    await keeping(names, async (before) => {
+      const run = await recordingAgainst(
+        { error: 'A made-up refusal.', code: 'not_found' }, selection, { RECORD_REPLACED_STATEMENT_GUID: 'ab'.repeat(16) },
+      );
+      assert.equal(run.status, 1, `${selection}: ${run.stderr}`);
+      assert.match(run.stderr, /the sending number of cli-dev-agreement shows no agreement text/, selection);
+      assert.deepEqual(run.asked, ['GET /v1/opt-in-statement?tenantId=cli-dev-agreement'], selection);
+      assert.deepEqual(names.map((name) => readFileSync(recordedFile(name), 'utf8')), before, selection);
+    });
+  }
+});
+
+test('the recording script records the agreement text and the requests that name its GUID from one host, asked first for the GUID', async () => {
+  const names = ['verify-statement', 'verify-request-code-only-statement'];
+  await keeping(names, async () => {
+    const given = 'ef'.repeat(16);
+    const run = await recordingAgainst(
+      { tenantId: 'cli-dev-agreement', status: 'code-sent', statementGUID: given, statementCurrent: true },
+      '^verify-(statement|request-code-only-statement)$',
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.asked, [
+      'GET /v1/opt-in-statement?tenantId=cli-dev-agreement',
+      'GET /v1/opt-in-statement?tenantId=cli-dev-agreement',
+      'POST /v1/verified-destinations',
+    ]);
+    assert.equal(JSON.parse(readFileSync(recordedFile('verify-statement'), 'utf8')).response.body.statementGUID, given);
+    assert.equal(JSON.parse(readFileSync(recordedFile('verify-request-code-only-statement'), 'utf8')).request.body.statementGUID, given);
   });
 });
 
@@ -406,5 +449,37 @@ test('the recording script leaves the fixture of a replaced agreement text as it
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(run.asked, []);
     assert.equal(readFileSync(recordedFile('verify-request-code-only-statement-replaced'), 'utf8'), before);
+    // The script says so, as its head promises.
+    assert.match(run.stdout, /^verify-request-code-only-statement-replaced: left as it is \(RECORD_REPLACED_STATEMENT_GUID is not set\)$/m);
+  });
+});
+
+test('the recording script records the fixture of a replaced agreement text with the GUID that it is given, not with the present one', async () => {
+  await keeping(['verify-request-code-only-statement-replaced'], async () => {
+    const present = 'cd'.repeat(16);
+    const replaced = 'ab'.repeat(16);
+    const run = await recordingAgainst(
+      { tenantId: 'cli-dev-agreement', status: 'code-sent', statementGUID: present, statementCurrent: false },
+      '^verify-request-code-only-statement-replaced$',
+      { RECORD_REPLACED_STATEMENT_GUID: replaced },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    // The host is asked for its agreement text first, as before every fixture of this way.
+    assert.deepEqual(run.asked, [
+      'GET /v1/opt-in-statement?tenantId=cli-dev-agreement',
+      'POST /v1/verified-destinations',
+    ]);
+    const written = JSON.parse(readFileSync(recordedFile('verify-request-code-only-statement-replaced'), 'utf8'));
+    // The request and the command: the phone of the agreement tenant, codeOnly, and the replaced GUID.
+    assert.deepEqual(written.request, {
+      method: 'POST',
+      path: '/v1/verified-destinations',
+      body: { tenantId: 'cli-dev-agreement', phone: '+14785550125', verifyBy: 'codeOnly', statementGUID: replaced },
+    });
+    assert.deepEqual(written.argv, [
+      'verify', 'request', '--phone', '+14785550125', '--verify-by', 'codeOnly', '--statement-guid', replaced,
+    ]);
+    assert.equal(written.response.body.statementCurrent, false);
+    assert.doesNotMatch(run.stdout, /left as it is \(RECORD_REPLACED_STATEMENT_GUID/);
   });
 });

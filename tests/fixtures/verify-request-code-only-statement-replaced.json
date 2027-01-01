@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2027-01-01T14:05:45.419Z",
+  "recordedAt": "2027-01-01T15:51:06.593Z",
   "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
   "argv": [
     "verify",
@@ -9,7 +9,7 @@
     "--verify-by",
     "codeOnly",
     "--statement-guid",
-    "f357c0188c214247a07255acdb1405bd"
+    "7e3d819cb6ae4f82b144450075557905"
   ],
   "tenant": "cli-dev-agreement",
   "request": {
@@ -19,7 +19,7 @@
       "tenantId": "cli-dev-agreement",
       "phone": "+14785550125",
       "verifyBy": "codeOnly",
-      "statementGUID": "f357c0188c214247a07255acdb1405bd"
+      "statementGUID": "7e3d819cb6ae4f82b144450075557905"
     }
   },
   "response": {
@@ -27,7 +27,7 @@
     "body": {
       "tenantId": "cli-dev-agreement",
       "status": "code-sent",
-      "expiresAt": "2027-01-01T14:15:45.599879+00:00",
+      "expiresAt": "2027-01-01T16:01:06.715277+00:00",
       "statementCurrent": false
     }
   },

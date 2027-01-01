@@ -1,8 +1,8 @@
 {
   "tenantId": "cli-dev-agreement",
   "sendingNumber": "+18335550102",
-  "statementGUID": "8877e39326bd4bd8807016f5a211db6d",
-  "statement": "I agree to receive text messages at the mobile number above: one code to confirm this number, then the messages I set up for it. Message frequency varies. Message and data rates may apply. Reply STOP to opt out. Reply HELP for help.",
+  "statementGUID": "306abee414a241c49cd47e1823820e0b",
+  "statement": "Sample agreement text for the recorded fixtures of this tool. It is made up, and it is not the agreement text of any real sending number.",
   "termsUrl": "https://www.aricsoftware.com/terms.html",
   "privacyUrl": "https://www.aricsoftware.com/privacy.html"
 }
