@@ -18,8 +18,11 @@ const once = (line) => lines.filter((other) => other === line).length === 1;
 // and of the three written as one word. A text is folded before it is
 // searched: lower case, and cut into words at everything that is no letter,
 // so that no casing, no white space, no line break, and no sign between the
-// words hides the name. To prove the digests, write the name into a copy of
-// a file of this repository and see the second test below fail.
+// words hides the name. A line break or a tab that is written as \n, \r,
+// or \t, as a JSON file and a string in code write it, counts as white
+// space; one that is written in another form, such as \u000a, does not. To
+// prove the digests, write the name into a copy of a file of this
+// repository and see the second test below fail.
 const KEPT_OUT = [
   'd569539ed622333111b7620e85696b3b692a5d03f1e7e7953dd6c82db3c5dd35',
   'f1fff3de04ee4522f2fbc69ee55c20d7accc5d5a56d9e10f681c14cf88f9eec7',
@@ -27,18 +30,21 @@ const KEPT_OUT = [
 ];
 const digestOf = (text) => createHash('sha256').update(text).digest('hex');
 function holdsPhrase(text, digests) {
-  const words = text.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 0);
+  const words = text.replace(/\\[nrt]/g, ' ').toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 0);
   return words.some(
     (word, at) => digests.includes(digestOf(word)) || digests.includes(digestOf(words.slice(at, at + 3).join(' '))),
   );
 }
 
-test('the search for a name finds its three words in any casing, over a line break, with a sign between them, and written as one word', () => {
+test('the search for a name finds its three words in any casing, over a line break, with a sign between them, and written as one word, alone or inside a sentence', () => {
   // A stand-in for the name, so that the search is proven without the name.
   const standIn = [digestOf('quiet example phrase'), digestOf('quiet example phrases'), digestOf('quietexamplephrase')];
   for (const text of [
     'Quiet Example Phrase', 'QUIET EXAMPLE PHRASE', 'the quiet\nexample  phrase stands here', 'Quiet\tExample\r\nPhrase',
     'quiet-example_phrase', '(Quiet Example Phrase)', 'Quiet Example Phrases', "Quiet Example Phrase's", 'QuietExamplePhrase',
+    'the QuietExamplePhrase stands here',
+    // A line break and a tab as a JSON file and a string in code write them: \n, \r, and \t.
+    '{"note":"see below\\nQuiet Example Phrase is the name"}', 'Quiet\\tExample\\r\\nPhrase',
   ]) {
     assert.equal(holdsPhrase(text, standIn), true, JSON.stringify(text));
   }

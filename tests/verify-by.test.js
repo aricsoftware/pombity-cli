@@ -278,10 +278,12 @@ test('the recording script stops before its first call where a phone that it is 
 // A stand-in for the host, for the recording script alone: it answers every
 // request with one body, or with what a function makes of the request, and
 // keeps what was asked. The script is given a scratch folder to write into,
-// which holds a copy of every recorded file (RECORD_FIXTURES_DIR), so that
-// no test writes a recorded file of this repository: a red run and a run
-// that is cut off leave them as they were, and no other test reads a file
-// that is half written.
+// which holds a copy of every recorded file (RECORD_FIXTURES_DIR). While the
+// script takes that folder, no test writes a recorded file of this
+// repository: a green run, a red run, and a run that is cut off leave them
+// as they were, and no other test reads a file that is half written. A
+// script that no longer took the folder would write the recorded files
+// themselves: keeping() turns red for it and puts nothing back.
 const fixturesFolder = join(repoRoot, 'tests', 'fixtures');
 const everyRecordedFile = () =>
   Object.fromEntries(readdirSync(fixturesFolder).sort().map((name) => [name, readFileSync(join(fixturesFolder, name), 'utf8')]));
@@ -399,9 +401,10 @@ test('the recording script asks the host for the GUID of the agreement text wher
   });
 });
 
-test('the recording script writes nothing of the account\'s own page where the host shows no agreement text', async () => {
-  // Every fixture of that way, the one of the agreement text too: the host is asked once, before anything is
-  // written. The selections: all of them at once, and alone each of the three that name no present GUID.
+test('the recording script writes no fixture that holds the agreement text or names its GUID where the host shows no agreement text', async () => {
+  // Every one of those fixtures, the one of the agreement text too: the host is asked once, before one of them
+  // is written. (verify-request-code-only names no GUID and is recorded before that, with the opt-in page's.)
+  // The selections: all of them at once, and alone each of the three that name no present GUID.
   const names = [
     'verify-statement', 'verify-request-code-only-statement', 'verify-request-code-only-statement-replaced',
     'verify-request-statement-guid-unknown', 'verify-request-statement-guid-alone',
@@ -464,7 +467,8 @@ test('the recording script records the fixture of a replaced agreement text with
       { RECORD_REPLACED_STATEMENT_GUID: replaced },
     );
     assert.equal(run.status, 0, run.stderr);
-    // The host is asked for its agreement text first, as before every fixture of this way.
+    // The host is asked for its agreement text first, as before every fixture that holds the
+    // agreement text or names its GUID.
     assert.deepEqual(run.asked, [
       'GET /v1/opt-in-statement?tenantId=cli-dev-agreement',
       'POST /v1/verified-destinations',

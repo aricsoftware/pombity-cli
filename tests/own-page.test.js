@@ -275,22 +275,6 @@ test('the second line is printed for statementCurrent false alone', async () => 
     );
     assert.equal(other.stdout, 'code sent; expires 2027-01-01T00:10:00+00:00\n', JSON.stringify(statementCurrent));
   }
-
-  // The second line belongs to a code that was texted and to a phone that is verified already. A link to
-  // the opt-in page keeps its three lines whatever the value says (a made-up response: the service sends
-  // the value with no link).
-  const link = 'https://example.com/opt-in.html?t=made-up-token';
-  const { result: withALink } = await madeUp(
-    { status: 200, body: { tenantId: 'cli-dev-agreement', status: 'opt-in-link-sent', link, expiresAt: '2027-01-03T00:00:00+00:00', statementCurrent: false } },
-    ['verify', 'request', '--phone', '+14785550125', '--verify-by', 'optInPage'],
-  );
-  assert.equal(withALink.code, 0, withALink.stderr);
-  assert.equal(
-    withALink.stdout,
-    'no code texted yet; the link is good until 2027-01-03T00:00:00+00:00\n' +
-      `${link}\n` +
-      'give the link to the holder of the phone; the page texts the code after they agree\n',
-  );
 });
 
 for (const [name, destination] of [

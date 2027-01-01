@@ -27,21 +27,22 @@
 // by a made-up one at the moment of recording, in every answer, and an
 // answer in which anything else is left is not written (link-tokens.js).
 //
-// The fixtures of a person who agrees on the account's own page are recorded
-// under that second tenant, but for two that record the refusals of a
-// sending number that does not ask, which go to the first tenant: the
+// The fixtures of a person who agrees on the account's own page (the
 // agreement text of the sending number, which comes with a GUID, and
-// requests with --verify-by codeOnly and --statement-guid. The agreement
-// text is the one that the host's sending number has: give that number a
-// sample text that says of itself that it is a sample (the operator's call
-// PUT /v1/numbers/<number>, with optIn.statement), never the agreement text
-// of a real sending number. Before anything of that way is written, the
-// script asks the host for the agreement text, and it stops where the host
-// shows none. The fixture of a request that names a replaced agreement text
-// is recorded only where RECORD_REPLACED_STATEMENT_GUID holds the GUID of an
-// agreement text that this sending number had before its present one;
-// without the variable that one fixture is left as it is, and the script
-// says so.
+// requests with --verify-by codeOnly and --statement-guid) are recorded
+// under that second tenant, but for two that record the refusals of a
+// sending number that does not ask, which go to the first tenant. The
+// agreement text is the one that the host's sending number has: give that
+// number a sample text that says of itself that it is a sample (the
+// operator's call PUT /v1/numbers/<number>, with optIn.statement and
+// optIn.statementVersion together), never the agreement text of a real
+// sending number. Before it writes a fixture that holds the agreement text
+// or names its GUID, the script asks the host for the agreement text, and
+// it stops where the host shows none. The fixture of a request that names a
+// replaced agreement text is recorded only where
+// RECORD_REPLACED_STATEMENT_GUID holds the GUID of an agreement text that
+// this sending number had before its present one; without the variable
+// that one fixture is left as it is, and the script says so.
 //
 // The fixture of a code typed after an opt-out is recorded only where
 // RECORD_OPTED_OUT_PHONE names a made-up phone for which, under the agreement
@@ -54,7 +55,8 @@
 //
 // RECORD_FIXTURES_DIR=<folder> reads and writes the fixtures in that folder
 // in place of tests/fixtures/. The tests give the script a scratch folder
-// with a copy of every fixture, so that no test writes a recorded file.
+// with a copy of every fixture, so that a test writes no recorded file
+// while the script takes that folder.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -404,7 +406,7 @@ await record(
 // --- a person agrees on the account's own page ---
 // The fixtures that hold the agreement text or name its GUID. The host is
 // asked for the agreement text before one of them is written: where its
-// sending number shows none, nothing of this way is recorded. The requests
+// sending number shows none, none of them is recorded. The requests
 // name the GUID that the host gives now: a fixture of the agreement text
 // that is left as it is holds the one of an earlier host.
 const statementPath = '/v1/opt-in-statement' + q({ tenantId: agreementTenant });
