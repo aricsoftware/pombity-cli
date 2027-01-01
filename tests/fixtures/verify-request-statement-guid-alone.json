@@ -1,0 +1,30 @@
+{
+  "recordedAt": "2027-01-01T14:05:45.419Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "request",
+    "--phone",
+    "+14785550125",
+    "--statement-guid",
+    "8877e39326bd4bd8807016f5a211db6d"
+  ],
+  "tenant": "cli-dev-agreement",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations",
+    "body": {
+      "tenantId": "cli-dev-agreement",
+      "phone": "+14785550125",
+      "statementGUID": "8877e39326bd4bd8807016f5a211db6d"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "statementGUID is taken with verifyBy codeOnly alone.",
+      "code": "invalid_request"
+    }
+  },
+  "exitCode": 3
+}

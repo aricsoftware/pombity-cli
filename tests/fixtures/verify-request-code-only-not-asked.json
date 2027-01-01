@@ -1,0 +1,33 @@
+{
+  "recordedAt": "2027-01-01T14:05:45.419Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "request",
+    "--phone",
+    "+14785550124",
+    "--verify-by",
+    "codeOnly",
+    "--statement-guid",
+    "8877e39326bd4bd8807016f5a211db6d"
+  ],
+  "tenant": "cli-dev",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations",
+    "body": {
+      "tenantId": "cli-dev",
+      "phone": "+14785550124",
+      "verifyBy": "codeOnly",
+      "statementGUID": "8877e39326bd4bd8807016f5a211db6d"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "verifyBy codeOnly cannot be used on this account's sending number (+18335550101): that number does not ask for the agreement. Leave verifyBy and statementGUID out.",
+      "code": "invalid_request"
+    }
+  },
+  "exitCode": 3
+}

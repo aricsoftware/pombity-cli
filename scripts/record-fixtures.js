@@ -21,11 +21,20 @@
 //
 // The fixtures of a phone that is confirmed on the opt-in page need a second
 // tenant (RECORD_AGREEMENT_TENANT, default cli-dev-agreement) on a sending
-// number that asks for the agreement on the opt-in page. Most are recorded
+// number that asks for the agreement. Most are recorded
 // with the admin key, one with the sandbox key, and the send with a live
 // key that is minted for it. The token of each recorded link is replaced
 // by a made-up one at the moment of recording, in every answer, and an
 // answer in which anything else is left is not written (link-tokens.js).
+//
+// The fixtures of a person who agrees on the account's own page are recorded
+// under the same second tenant: the agreement text of its sending number,
+// which comes with a GUID, and requests with --verify-by codeOnly and
+// --statement-guid. The fixture of a request that names a replaced agreement
+// text is recorded only where RECORD_REPLACED_STATEMENT_GUID holds the GUID
+// of an agreement text that this sending number had before its present one;
+// without the variable that one fixture is left as it is, and the script
+// says so.
 //
 // The fixture of a code typed after an opt-out is recorded only where
 // RECORD_OPTED_OUT_PHONE names a made-up phone for which, under the agreement
@@ -53,6 +62,7 @@ const agreementPhone = process.env.RECORD_AGREEMENT_PHONE ?? '+14785550125';
 const only = process.env.RECORD_ONLY ? new RegExp(process.env.RECORD_ONLY) : null;
 const selected = (name) => !only || only.test(name);
 const optedOutPhone = process.env.RECORD_OPTED_OUT_PHONE;
+const replacedStatementGuid = process.env.RECORD_REPLACED_STATEMENT_GUID;
 // Before the first call: every phone that would be written into a fixture
 // is a made-up one, or nothing is recorded at all.
 for (const [name, value] of [
@@ -345,6 +355,8 @@ await record(
   onThePage,
 );
 
+// --verify-by codeOnly without --statement-guid: the service names the
+// missing field.
 await record(
   'verify-request-code-only',
   ['verify', 'request', '--phone', agreementPhone, '--verify-by', 'codeOnly'],
@@ -377,10 +389,96 @@ await record(
   },
 );
 
+// --- a person agrees on the account's own page ---
+// The agreement text of the second tenant's sending number, and the same
+// call under the first tenant, whose sending number does not ask.
+const statementPath = '/v1/opt-in-statement' + q({ tenantId: agreementTenant });
+const shown = await record('verify-statement', ['verify', 'statement'], { method: 'GET', path: statementPath }, onThePage);
+
+await record('verify-statement-not-asked', ['verify', 'statement'], {
+  method: 'GET',
+  path: '/v1/opt-in-statement' + q({ tenantId: tenant }),
+});
+
+// The requests below name the GUID that the host gives now: a fixture of
+// the agreement text that is left as it is holds the one of an earlier host.
+const withTheGuid = [
+  'verify-request-code-only-statement',
+  'verify-request-statement-guid-alone',
+  'verify-request-statement-guid-email',
+  'verify-request-code-only-not-asked',
+];
+let statementGuid = shown.body?.statementGUID;
+if (withTheGuid.some(selected)) {
+  if (!selected('verify-statement')) statementGuid = (await call(adminKey, 'GET', statementPath)).body?.statementGUID;
+  if (typeof statementGuid !== 'string') {
+    console.error(`the sending number of ${agreementTenant} shows no agreement text; cannot record the fixtures of the account's own page`);
+    process.exit(1);
+  }
+}
+
+// The person agreed on the account's own page: the agreement record is
+// written and the code is texted.
+await record(
+  'verify-request-code-only-statement',
+  ['verify', 'request', '--phone', agreementPhone, '--verify-by', 'codeOnly', '--statement-guid', statementGuid],
+  askFor({ phone: agreementPhone, verifyBy: 'codeOnly', statementGUID: statementGuid }),
+  onThePage,
+);
+
+// A value that names no agreement text goes to the service as typed.
+await record(
+  'verify-request-statement-guid-unknown',
+  ['verify', 'request', '--phone', agreementPhone, '--verify-by', 'codeOnly', '--statement-guid', 'no-such-agreement-text'],
+  askFor({ phone: agreementPhone, verifyBy: 'codeOnly', statementGUID: 'no-such-agreement-text' }),
+  onThePage,
+);
+
+// --statement-guid without --verify-by codeOnly, and with an email address.
+await record(
+  'verify-request-statement-guid-alone',
+  ['verify', 'request', '--phone', agreementPhone, '--statement-guid', statementGuid],
+  askFor({ phone: agreementPhone, statementGUID: statementGuid }),
+  onThePage,
+);
+
+await record(
+  'verify-request-statement-guid-email',
+  ['verify', 'request', '--email', verifyEmail, '--statement-guid', statementGuid],
+  askFor({ email: verifyEmail, statementGUID: statementGuid }),
+  onThePage,
+);
+
+// The first tenant's sending number does not ask for the agreement.
+await record(
+  'verify-request-code-only-not-asked',
+  ['verify', 'request', '--phone', verifyPhone, '--verify-by', 'codeOnly', '--statement-guid', statementGuid],
+  {
+    method: 'POST',
+    path: '/v1/verified-destinations',
+    body: { tenantId: tenant, phone: verifyPhone, verifyBy: 'codeOnly', statementGUID: statementGuid },
+  },
+);
+
+// A request that names an agreement text that was replaced. It is recorded
+// only against a host whose sending number of the agreement tenant had the
+// agreement text of RECORD_REPLACED_STATEMENT_GUID before its present one.
+if (!replacedStatementGuid && selected('verify-request-code-only-statement-replaced')) {
+  console.log('verify-request-code-only-statement-replaced: left as it is (RECORD_REPLACED_STATEMENT_GUID is not set)');
+} else if (replacedStatementGuid && selected('verify-request-code-only-statement-replaced')) {
+  await record(
+    'verify-request-code-only-statement-replaced',
+    ['verify', 'request', '--phone', agreementPhone, '--verify-by', 'codeOnly', '--statement-guid', replacedStatementGuid],
+    askFor({ phone: agreementPhone, verifyBy: 'codeOnly', statementGUID: replacedStatementGuid }),
+    onThePage,
+  );
+}
+
 // A code typed after a STOP. It is recorded only against a host on which
-// the holder of RECORD_OPTED_OUT_PHONE agreed on the opt-in page under the
-// agreement tenant, was texted a code, and then opted out. No real code is
-// needed: the service refuses before it looks at the code.
+// the holder of RECORD_OPTED_OUT_PHONE agreed under the agreement tenant,
+// on the opt-in page or on the account's own page, was texted a code, and
+// then opted out. No real code is needed: the service refuses before it
+// looks at the code.
 if (!optedOutPhone && selected('verify-confirm-opted-out')) {
   console.log('verify-confirm-opted-out: left as it is (RECORD_OPTED_OUT_PHONE is not set)');
 } else if (optedOutPhone && selected('verify-confirm-opted-out')) {

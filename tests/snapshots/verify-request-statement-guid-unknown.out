@@ -1,0 +1,4 @@
+{
+  "error": "statementGUID names no agreement text. Ask for the current one with GET /v1/opt-in-statement and send its statementGUID. Nothing was recorded, and no code was texted.",
+  "code": "unknown_statement"
+}

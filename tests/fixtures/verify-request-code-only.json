@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-24T11:47:06.281Z",
+  "recordedAt": "2027-01-01T14:05:45.419Z",
   "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
   "argv": [
     "verify",
@@ -20,10 +20,10 @@
     }
   },
   "response": {
-    "status": 501,
+    "status": 400,
     "body": {
-      "error": "Confirming a phone by code only is not implemented. It is disabled temporarily. Use verifyBy optInPage.",
-      "code": "not_implemented"
+      "error": "statementGUID is required when verifyBy is codeOnly.",
+      "code": "missing_field"
     }
   },
   "exitCode": 3

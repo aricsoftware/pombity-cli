@@ -68,7 +68,7 @@ test('destination_opted_out: a code typed after a STOP is refused in the service
     recorded.response.body.error,
     'The phone +14785550126 opted out by text after this code was sent. The code is no longer accepted, ' +
       'and the phone is not confirmed. The holder of the phone can text START to the sending number and ' +
-      'then agree again on the opt-in page, which texts a new code.',
+      'then agree again, which texts a new code.',
   );
 });
 
@@ -95,16 +95,6 @@ test('text_agreement_required with --json: standard output is the whole answer',
   assert.equal(result.code, 3);
   assert.deepEqual(JSON.parse(result.stdout), recorded.response.body);
   assert.equal(typeof recorded.response.body.expiresAt, 'string');
-});
-
-test('--verify-by codeOnly is refused with not_implemented, in the service\'s sentence', async () => {
-  const { recorded, result, sent } = await replay('verify-request-code-only');
-
-  assert.equal(sent.body.verifyBy, 'codeOnly');
-  assert.equal(recorded.response.status, 501);
-  assert.equal(result.code, 3);
-  assert.equal(result.stderr, `pombity: not_implemented: ${recorded.response.body.error}\n`);
-  assert.equal(result.stdout, '');
 });
 
 for (const name of [
@@ -249,20 +239,6 @@ test('an answer opt-in-link-sent whose link is no single line is printed whole',
   }
 });
 
-test('the summary of verify names --verify-by', async () => {
-  const result = await runCli(['verify', 'request', '--help'], {});
-  assert.equal(result.code, 0);
-  assert.equal(
-    result.stdout,
-    'Verified destinations (a phone number or an email address): pombity verify request --phone <p> [--verify-by optInPage|codeOnly] | --email <e> ; confirm --phone <p> | --email <e> --code <c> ; list ; remove --phone <p> | --email <e>\n',
-  );
-});
-
-test('the version is 0.3.0', async () => {
-  const result = await runCli(['--version'], {});
-  assert.equal(result.stdout, '0.3.0\n');
-});
-
 test('the recording takes only a made-up phone: +1, an area code, 555, and 01 before the last two digits', () => {
   for (const phone of ['+14785550126', '+18335550100', '+12025550199']) {
     assert.equal(isMadeUpPhone(phone), true, phone);
@@ -385,5 +361,50 @@ test('where the recording script refuses an answer in the middle of a step, it s
       'DELETE /v1/keys/key-1?tenantId=cli-dev',
       'PUT /v1/numbers/%2B18335550100',
     ]);
+  });
+});
+
+test('the recording script asks the host for the GUID of the agreement text where it does not record that fixture with it', async () => {
+  const names = ['verify-statement', 'verify-request-code-only-statement'];
+  await keeping(names, async (before) => {
+    const given = 'cd'.repeat(16);
+    const run = await recordingAgainst(
+      { tenantId: 'cli-dev-agreement', status: 'code-sent', statementGUID: given, statementCurrent: true },
+      '^verify-request-code-only-statement$',
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.asked, [
+      'GET /v1/opt-in-statement?tenantId=cli-dev-agreement',
+      'POST /v1/verified-destinations',
+    ]);
+    // The request that is written names the GUID that this host gave, not the one of the file.
+    const written = JSON.parse(readFileSync(recordedFile('verify-request-code-only-statement'), 'utf8'));
+    assert.notEqual(JSON.parse(before[0]).response.body.statementGUID, given);
+    assert.equal(written.request.body.statementGUID, given);
+    assert.equal(written.argv[written.argv.indexOf('--statement-guid') + 1], given);
+    assert.equal(readFileSync(recordedFile('verify-statement'), 'utf8'), before[0]);
+  });
+});
+
+test('the recording script writes nothing of the account\'s own page where the host shows no agreement text', async () => {
+  const names = [
+    'verify-request-code-only-statement', 'verify-request-statement-guid-alone',
+    'verify-request-statement-guid-email', 'verify-request-code-only-not-asked',
+  ];
+  await keeping(names, async (before) => {
+    const run = await recordingAgainst({ error: 'A made-up refusal.', code: 'not_found' }, '^verify-request-(code-only|statement-guid)-');
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /the sending number of cli-dev-agreement shows no agreement text/);
+    assert.deepEqual(run.asked, ['GET /v1/opt-in-statement?tenantId=cli-dev-agreement']);
+    assert.deepEqual(names.map((name) => readFileSync(recordedFile(name), 'utf8')), before);
+  });
+});
+
+test('the recording script leaves the fixture of a replaced agreement text as it is where it is given no replaced GUID', async () => {
+  await keeping(['verify-request-code-only-statement-replaced'], async ([before]) => {
+    const run = await recordingAgainst({ tenantId: 'cli-dev-agreement', status: 'code-sent' }, '^verify-request-code-only-statement-replaced$');
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.asked, []);
+    assert.equal(readFileSync(recordedFile('verify-request-code-only-statement-replaced'), 'utf8'), before);
   });
 });

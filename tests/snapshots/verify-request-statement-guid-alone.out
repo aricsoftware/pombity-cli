@@ -1,0 +1,4 @@
+{
+  "error": "statementGUID is taken with verifyBy codeOnly alone.",
+  "code": "invalid_request"
+}

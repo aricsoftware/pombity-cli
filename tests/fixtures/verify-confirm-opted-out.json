@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-24T21:18:29.059Z",
+  "recordedAt": "2027-01-01T14:05:45.419Z",
   "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
   "argv": [
     "verify",
@@ -22,7 +22,7 @@
   "response": {
     "status": 400,
     "body": {
-      "error": "The phone +14785550126 opted out by text after this code was sent. The code is no longer accepted, and the phone is not confirmed. The holder of the phone can text START to the sending number and then agree again on the opt-in page, which texts a new code.",
+      "error": "The phone +14785550126 opted out by text after this code was sent. The code is no longer accepted, and the phone is not confirmed. The holder of the phone can text START to the sending number and then agree again, which texts a new code.",
       "code": "destination_opted_out"
     }
   },

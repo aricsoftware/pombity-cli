@@ -1,6 +1,6 @@
 {
   "name": "pombity",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Command-line client for Pombity: texting for your application, with the compliance built in.",
   "type": "module",
   "bin": {

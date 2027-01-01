@@ -273,18 +273,45 @@ export const commands = {
 
   verify: {
     summary:
-      'Verified destinations (a phone number or an email address): pombity verify request --phone <p> [--verify-by optInPage|codeOnly] | --email <e> ; confirm --phone <p> | --email <e> --code <c> ; list ; remove --phone <p> | --email <e>',
+      'Verified destinations (a phone number or an email address): pombity verify statement ; request --phone <p> [--verify-by optInPage|codeOnly] [--statement-guid <GUID>] | --email <e> ; confirm --phone <p> | --email <e> --code <c> ; list ; remove --phone <p> | --email <e>',
     sub: {
+      // The agreement text that the account's own page shows to a person,
+      // with its GUID, the sending number, and the two addresses.
+      statement: {
+        options: {},
+        run(values, tenantId) {
+          return { method: 'GET', path: '/v1/opt-in-statement' + q({ tenantId }) };
+        },
+        human: (b) => {
+          // A response in which one of the four values is not one piece of
+          // text without white space, or in which the words are no text, is
+          // printed whole: each of the four lines holds what its word says.
+          const four = [b.statementGUID, b.sendingNumber, b.termsUrl, b.privacyUrl];
+          if (!four.every(isOneWord) || typeof b.statement !== 'string') {
+            return JSON.stringify(b, null, 2);
+          }
+          return [
+            `statement ${b.statementGUID}`,
+            `texts come from ${b.sendingNumber}`,
+            `terms ${b.termsUrl}`,
+            `privacy ${b.privacyUrl}`,
+            b.statement,
+          ].join('\n');
+        },
+      },
       request: {
         options: {
           phone: { type: 'string' },
           email: { type: 'string' },
           'verify-by': { type: 'string' },
+          'statement-guid': { type: 'string' },
         },
         run(values, tenantId) {
-          // --verify-by goes to the service as typed: the service names
-          // what is wrong with it, and this stays a thin wrapper.
+          // --verify-by and --statement-guid go to the service as typed:
+          // the service names what is wrong with them, and this stays a
+          // thin wrapper.
           const verifyBy = values['verify-by'];
+          const statementGUID = values['statement-guid'];
           return {
             method: 'POST',
             path: '/v1/verified-destinations',
@@ -292,11 +319,11 @@ export const commands = {
               tenantId,
               ...destination(values),
               ...(verifyBy !== undefined ? { verifyBy } : {}),
+              ...(statementGUID !== undefined ? { statementGUID } : {}),
             },
           };
         },
         human: (b) => {
-          if (b.status === 'already-verified') return 'already verified';
           // No code is texted yet. The link stands on a line of its own,
           // so that a script can take it without reading the sentences.
           if (b.status === 'opt-in-link-sent') {
@@ -311,7 +338,11 @@ export const commands = {
               'give the link to the holder of the phone; the page texts the code after they agree',
             ].join('\n');
           }
-          return `code sent; expires ${b.expiresAt}`;
+          const first = b.status === 'already-verified' ? 'already verified' : `code sent; expires ${b.expiresAt}`;
+          // The request named an agreement text that was replaced since.
+          return b.statementCurrent === false
+            ? `${first}\nthe agreement text is not the current one: run "pombity verify statement" before the next person sees your page`
+            : first;
         },
       },
       confirm: {

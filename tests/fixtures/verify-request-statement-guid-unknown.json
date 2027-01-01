@@ -1,0 +1,33 @@
+{
+  "recordedAt": "2027-01-01T14:05:45.419Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "request",
+    "--phone",
+    "+14785550125",
+    "--verify-by",
+    "codeOnly",
+    "--statement-guid",
+    "no-such-agreement-text"
+  ],
+  "tenant": "cli-dev-agreement",
+  "request": {
+    "method": "POST",
+    "path": "/v1/verified-destinations",
+    "body": {
+      "tenantId": "cli-dev-agreement",
+      "phone": "+14785550125",
+      "verifyBy": "codeOnly",
+      "statementGUID": "no-such-agreement-text"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "statementGUID names no agreement text. Ask for the current one with GET /v1/opt-in-statement and send its statementGUID. Nothing was recorded, and no code was texted.",
+      "code": "unknown_statement"
+    }
+  },
+  "exitCode": 3
+}

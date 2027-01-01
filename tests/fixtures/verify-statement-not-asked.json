@@ -1,0 +1,21 @@
+{
+  "recordedAt": "2027-01-01T14:05:45.419Z",
+  "recordedAgainst": "messaging-service local dev host (InMemory stores, Fake/Sandbox providers)",
+  "argv": [
+    "verify",
+    "statement"
+  ],
+  "tenant": "cli-dev",
+  "request": {
+    "method": "GET",
+    "path": "/v1/opt-in-statement?tenantId=cli-dev"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "The sending number of this account does not ask for the agreement, so this call shows no agreement text.",
+      "code": "not_found"
+    }
+  },
+  "exitCode": 3
+}

@@ -17,7 +17,7 @@ pombity verify confirm --phone +14785550123 --code 123456 --json            # or
 
 An email address is verified the same way (from version 0.2.0): `pombity verify request --email you@example.com`, then `pombity verify confirm --email you@example.com --code 123456`. The code arrives by email.
 
-A phone is confirmed on the opt-in page (from version 0.3.0). `pombity verify request --phone … --verify-by optInPage` texts no code: it prints a link, on a line of its own. Give the link to the holder of the phone, and do not open it for them. On the page they type the phone's number, tick the box, and click the button; only then is the code texted. They type the code on the page, or give it to you for `pombity verify confirm`. Without `--verify-by` the request is refused with `text_agreement_required`, and the refusal carries the same link. `--verify-by codeOnly` is refused with `not_implemented`: it is disabled temporarily. Confirm only phones that belong to the holder of the account.
+A phone is confirmed on the opt-in page (from version 0.3.0). `pombity verify request --phone … --verify-by optInPage` texts no code: it prints a link, on a line of its own. Give the link to the holder of the phone, and do not open it for them. On the page they type the phone's number, tick the box, and click the button; only then is the code texted. They type the code on the page, or give it to you for `pombity verify confirm`. Without `--verify-by` the request is refused with `text_agreement_required`, and the refusal carries the same link. Confirm only phones that belong to the holder of the account.
 
 **Rules the service enforces — do not re-implement them, and do not try to route around them.**
 
@@ -81,7 +81,7 @@ Every command accepts `--json`, `--tenant <id>`, `--api-url <url>`.
 | `report [--correlation <id>] [--since <iso>] [--until <iso>] [--mode live\|sandbox]` | The message log. |
 | `usage` | This month's counts, caps, and account standing. |
 | `keys list` / `keys create --name <n> [--mode live\|sandbox]` / `keys revoke --id <id>` | Key lifecycle. A created key is shown **once**. Rotate = create, move over, revoke. |
-| `verify request --phone <p> [--verify-by optInPage\|codeOnly]` / `verify confirm --phone <p> --code <c>` / `verify list` / `verify remove --phone <p>` | Verified destinations for free-tier live sends. `--verify-by` from 0.3.0. |
+| `verify statement` / `verify request --phone <p> [--verify-by optInPage\|codeOnly] [--statement-guid <GUID>]` / `verify confirm --phone <p> --code <c>` / `verify list` / `verify remove --phone <p>` | Verified destinations for free-tier live sends. `--verify-by` from 0.3.0. `verify statement` prints the agreement text that your own page shows, with its GUID, and `--statement-guid` sends that GUID with the request: both from 0.4.0. |
 | `verify request --email <e>` / `verify confirm --email <e> --code <c>` / `verify remove --email <e>` | The same for an email address (0.2.0). Exactly one of `--phone` or `--email`. |
 
 ## Development
